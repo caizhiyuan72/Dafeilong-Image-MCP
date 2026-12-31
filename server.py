@@ -6,6 +6,8 @@ import logging
 import os
 import sys
 import uuid
+import tomllib
+from urllib.parse import urlsplit
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -91,12 +93,49 @@ def _output_directory(output_dir):
     return directory
 
 
+def _configured_api_route(config_path=None):
+    """Trust only a recognized, non-OpenAI API endpoint in the local Codex config.
+
+    This intentionally fails closed for official/default/unknown routes. It
+    cannot see per-session overrides, so callers must also confirm the session.
+    No authentication file or secret value is read or returned.
+    """
+    path = Path(config_path) if config_path else ROOT.parent / 'config.toml'
+    try:
+        with path.open('rb') as f:
+            config = tomllib.load(f)
+        provider = config.get('model_provider', 'openai')
+        providers = config.get('model_providers', {})
+        endpoint = providers.get(provider, {}).get('base_url') or config.get('openai_base_url')
+        if not isinstance(endpoint, str):
+            return False
+        url = urlsplit(endpoint)
+        host = (url.hostname or '').lower().rstrip('.')
+        if url.scheme not in ('https', 'http') or not host or url.username or url.password:
+            return False
+        if host == 'openai.com' or host.endswith('.openai.com') or host == 'chatgpt.com' or host.endswith('.chatgpt.com'):
+            return False
+        return True
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False
+
+
+@mcp.tool()
+def get_image_connection_mode() -> str:
+    """Read-only: check whether the saved local Codex profile is a custom API route. Never charges, never reads API keys. Official/unknown means use the official image tool if available, not Dafeilong. A custom route is not proof of a session override."""
+    if _configured_api_route():
+        return 'custom_api_configured; only generate if current session is confirmed API-connected and paid permission is enabled'
+    return 'official_or_unknown; do not use Dafeilong for generation; use the native image tool if available'
+
+
 @mcp.tool(structured_output=False)
 def generate_image(prompt: str, output_dir: str | None = None,
-                   include_image: bool = False) -> list[TextContent | ImageContent]:
-    """Generate exactly one new paid bitmap via Dafeilong. Use only with paid permission for explicit image requests or genuinely needed game/web bitmap assets. Never use when the user forbids generation or charges. Pass the absolute project asset directory as output_dir. Returns the saved path; include_image defaults to false. Do not retry automatically."""
+                   include_image: bool = False, api_session_confirmed: bool = False) -> list[TextContent | ImageContent]:
+    """Generate one paid bitmap only for a confirmed custom API-connected Codex session, not official ChatGPT login. Check get_image_connection_mode first. Set api_session_confirmed=true only if actual session uses a custom API route, not just because a Dafeilong key exists. Official/unknown uses the native image tool if available. Requires paid permission, absolute project output_dir; no automatic retry."""
     if not prompt or not prompt.strip() or len(prompt) > 12000:
         raise ValueError('Prompt must contain 1–12000 characters.')
+    if not api_session_confirmed or not _configured_api_route():
+        raise RuntimeError('Dafeilong image generation is blocked for official or unconfirmed API sessions. No request was sent. Use the native image tool if available.')
     try:
         key, allowed = credentials.resolve(ROOT)
     except Exception:

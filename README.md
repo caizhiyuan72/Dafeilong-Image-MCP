@@ -2,6 +2,8 @@
 
 为 Codex 安装一个独立的本地 stdio MCP 和项目素材 Skill。继续使用当前主模型和 provider，无需手动填写 CC Switch 配置。
 
+**线路保护：官方 ChatGPT 登录或无法确认自定义 API 接入时不走大肥龙，不消耗站内额度。** 只有保存的 Codex 配置中检测到自定义 API 端点，并且模型确认当前会话确实使用该线路，才允许调用付费生图。官方登录使用可用的原生图像工具；本工具不会保证原生生图一定可用或免费。
+
 本项目基于已提供的单图生成实现。用户自行准备大肥龙站点中任意支持生图且可调用 gpt-image-2.6-1k 的分组 API Key，并自行决定是否授权付费生成。
 
 ## 直接发给 Codex 的安装指令
@@ -22,7 +24,7 @@
 
 ## 提供的功能
 
-- 独立 MCP 名称 `dafeilong_image_assets`，只有 `generate_image` 一个生成工具。
+- 独立 MCP 名称 `dafeilong_image_assets`，包含免费的 `get_image_connection_mode` 检查和付费的 `generate_image`。
 - 独立 Skill 名称 `dafeilong-image-assets`。明确生图请求以及游戏、网页确实需要位图的开发任务可使用该工具。
 - 固定使用 `https://ccc.caizhiyuanyuan.top/v1` 和 `gpt-image-2.6-1k`。
 - 每次请求一张 1024×1024 图片，要求接口返回 `b64_json`。支持识别 PNG、JPEG、WebP 静态图片。
@@ -135,6 +137,8 @@ py -3 install.py clear-key
 
 ## 使用方法
 
+先切换到实际自定义 API 接入的 Codex 会话；官方登录不要调用本 MCP 的生成工具。配置无法识别或会话使用覆盖参数时，不能仅凭本地配置推断当前线路。自定义线路识别通过后，工具仍需 `api_session_confirmed: true` 和用户付费许可。
+
 重启后可先向 Codex 发送以下无费用验证请求。
 
 ```text
@@ -158,6 +162,7 @@ py -3 install.py clear-key
 | `prompt` | 字符串 | 必填 | 1–12000 个字符，不能全为空白 |
 | `output_dir` | 字符串或 null | null | 建议传入当前项目实际素材目录的绝对路径 |
 | `include_image` | 布尔值 | false | 为 true 时额外返回 MCP 内联图片 |
+| `api_session_confirmed` | 布尔值 | false | 确认当前会话确实使用自定义API接入时才为true；官方或不明线路会拒绝付费请求 |
 
 工具使用随机生成的文件名，例如 `dfl-a1b2c3d4e5f6.png`，以独占创建方式写入，避免覆盖已有文件。
 

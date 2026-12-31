@@ -14,6 +14,7 @@ HAS_DEPS = all(importlib.util.find_spec(name) is not None
                for name in ('mcp', 'openai', 'httpx', 'PIL'))
 if HAS_DEPS:
     import server
+    _actual_route = server._configured_api_route
     from PIL import Image
 
 
@@ -36,11 +37,40 @@ class ServerTests(unittest.TestCase):
         transport = mock.patch.object(server.httpx, 'Client')
         transport.start()
         self.addCleanup(transport.stop)
+        route = mock.patch.object(server, '_configured_api_route', return_value=True)
+        self.route = route.start()
+        self.addCleanup(route.stop)
+        self.generate_image = lambda *args, **kwargs: server.generate_image(*args, api_session_confirmed=True, **kwargs)
         self.generate = self.sdk.return_value.images.generate
         self.generate.return_value = SimpleNamespace(data=[SimpleNamespace(b64_json=self.encoded)])
 
+    def test_official_unknown_and_unconfirmed_prevent_charges(self):
+        with self.assertRaises(RuntimeError):
+            server.generate_image('test', str(self.dest))
+        self.route.return_value = False
+        with self.assertRaises(RuntimeError):
+            self.generate_image('test', str(self.dest))
+        self.auth.assert_not_called()
+        self.sdk.assert_not_called()
+        self.assertFalse(self.dest.exists())
+
+    def test_configured_route_detection(self):
+        path = self.dest.parent / 'config.toml'
+        # Call the actual function, temporarily replace the setUp mock.
+        with mock.patch.object(server, '_configured_api_route', new=_actual_route):
+            for content, expected in [
+                ('', False),
+                ('model_provider = "openai"\n', False),
+                ('model_provider = "custom"\n[model_providers.custom]\nbase_url = "https://relay.example/v1"\n', True),
+                ('model_provider = "custom"\n[model_providers.custom]\nbase_url = "https://api.openai.com/v1"\n', False),
+                ('model_provider = "relay"\n[model_providers.relay]\nbase_url = "http://127.0.0.1:15722/v1"\n', True),
+                ('[bad', False),
+            ]:
+                path.write_text(content, encoding='utf-8')
+                self.assertEqual(server._configured_api_route(path), expected)
+
     def test_output_is_path_only_by_default(self):
-        result = server.generate_image('test bitmap', str(self.dest))
+        result = self.generate_image('test bitmap', str(self.dest))
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0].type, 'text')
         files = list(self.dest.glob('dfl-*.png'))
@@ -54,7 +84,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.sdk.call_args.kwargs['base_url'], 'https://ccc.caizhiyuanyuan.top/v1')
 
     def test_inline_is_opt_in(self):
-        result = server.generate_image('test', str(self.dest), include_image=True)
+        result = self.generate_image('test', str(self.dest), include_image=True)
         self.assertEqual(result[1].type, 'image')
         self.assertEqual(result[1].data, self.encoded)
 
@@ -62,16 +92,16 @@ class ServerTests(unittest.TestCase):
         for auth in [(None, False), ('fake-key', False)]:
             self.auth.return_value = auth
             with self.assertRaises(RuntimeError):
-                server.generate_image('test', str(self.dest))
+                self.generate_image('test', str(self.dest))
         self.sdk.assert_not_called()
         self.assertFalse(self.dest.exists())
 
     def test_invalid_prompt_and_relative_destination_rejected(self):
         for prompt in ['', '  ', 'a' * 12001]:
             with self.assertRaises(ValueError):
-                server.generate_image(prompt, str(self.dest))
+                self.generate_image(prompt, str(self.dest))
         with self.assertRaises(ValueError):
-            server.generate_image('test', 'relative/assets')
+            self.generate_image('test', 'relative/assets')
         self.sdk.assert_not_called()
 
     def test_url_only_invalid_base64_and_multiple_images_rejected(self):
@@ -80,13 +110,13 @@ class ServerTests(unittest.TestCase):
                      [SimpleNamespace(b64_json='!!!')], [SimpleNamespace(b64_json='YWJj')]]:
             self.generate.return_value = SimpleNamespace(data=data)
             with self.assertRaises((ValueError, RuntimeError)):
-                server.generate_image('test', str(self.dest))
+                self.generate_image('test', str(self.dest))
         self.assertEqual(list(self.dest.iterdir()), [])
 
     def test_service_error_is_sanitized_without_retry(self):
         self.generate.side_effect = RuntimeError('sensitive fake-key')
         with self.assertRaises(RuntimeError) as result:
-            server.generate_image('test', str(self.dest))
+            self.generate_image('test', str(self.dest))
         self.assertNotIn('fake-key', str(result.exception))
         self.generate.assert_called_once()
 
