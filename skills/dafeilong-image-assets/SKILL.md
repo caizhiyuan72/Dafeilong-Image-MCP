@@ -5,7 +5,13 @@ description: Generate bitmap assets through dafeilong_image_assets ONLY in confi
 
 # 大肥龙项目素材
 
-继续使用当前主模型完成规划、编程和检查。此 Skill 只负责必要的位图素材。不要修改模型、provider、其他 MCP 或用户的付费设置。
+继续使用当前主模型完成规划、编程和检查。此 Skill 只负责必要的位图素材。图片模型由用户在本机独立配置，无需切换 Codex 主模型。不要修改模型、provider、其他 MCP 或用户的付费设置。
+
+## 图片站点与模型
+
+- 默认使用大肥龙站点和 `gpt-image-2.6-1k`。也支持用户本人配置的 OpenAI-compatible 中转站，要求支持 `images/generations`、单张 1024×1024 图片和 `b64_json` 内联返回。所有站点遵守相同的线路及付费检查。
+- 用户本人可在普通 PowerShell 中运行 `py -3 install.py set-key`，填写 Base URL，核对查询地址，隐藏输入对应 Key。程序只查询一次 `GET /models`，可输入数字选择、输入 `A` 查看全部模型或输入 `M` 手动填写。列表不可用时允许手动输入。名称筛选无法证实生图能力或账户权限。
+- 配置、查询模型和离线检查均不进行真实生图测试。不要替用户查询站点、输入密钥、选择付费授权或调用生成工具验收。`generate_image` 的站点、模型和许可来自本地配置，不能通过提示词或工具参数覆盖。
 
 ## 使用条件
 
