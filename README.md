@@ -2,13 +2,13 @@
 
 为 Codex 安装一个独立的本地 stdio MCP 和项目素材 Skill。继续使用当前主模型和 provider，无需手动填写 CC Switch 配置。
 
-本项目基于已提供的单图生成实现。用户自行准备大肥龙站点的 Plus API Key，并自行决定是否授权付费生成。
+本项目基于已提供的单图生成实现。用户自行准备大肥龙站点中任意支持生图且可调用 gpt-image-2.6-1k 的分组 API Key（不限定 Plus），并自行决定是否授权付费生成。
 
 ## 直接发给 Codex 的安装指令
 
 **最简版，一句话复制给 Codex：**
 
-> 请从 https://github.com/caizhiyuan72/Dafeilong-Image-MCP 安装大肥龙生图 MCP，按 README 审查并安装、离线验证，不修改其他配置；完成后告诉我如何在本地安全填写自己的 Plus API Key。
+> 请从 https://github.com/caizhiyuan72/Dafeilong-Image-MCP 安装大肥龙生图 MCP，按 README 审查并安装、离线验证，不修改其他配置；完成后告诉我如何在本地安全填写自己支持生图的 API Key。
 
 详细版如下，适合希望明确安全边界的用户：
 
@@ -84,7 +84,7 @@ py -3 install.py install --no-cli
 
 使用隔离 CLI 验证的原因是尽量保留用户原有 `config.toml` 的内容、注释和格式。安装器不会对用户实际的配置运行 `codex mcp remove`，也不会调用 CC Switch。
 
-## 设置自己的 Plus API Key
+## 设置支持生图的 API Key
 
 请本人打开本机交互式终端，进入源码仓库目录，执行以下命令。
 
