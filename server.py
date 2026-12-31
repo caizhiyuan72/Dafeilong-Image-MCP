@@ -138,6 +138,9 @@ def generate_image(prompt: str, output_dir: str | None = None,
         raise RuntimeError('Dafeilong image generation is blocked for official or unconfirmed API sessions. No request was sent. Use the native image tool if available.')
     try:
         key, allowed = credentials.resolve(ROOT)
+    except credentials.CredentialAccessDenied:
+        raise RuntimeError('Local credential file access denied. Check file ownership and '
+                           'run install.py status as the Codex user. No request was sent.') from None
     except Exception:
         raise RuntimeError('Private credentials unavailable. Run the local key setup yourself.') from None
     if not key:

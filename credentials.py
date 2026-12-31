@@ -17,6 +17,17 @@ class CredentialError(RuntimeError):
     pass
 
 
+class CredentialAccessDenied(CredentialError):
+    pass
+
+
+def require_standard_user():
+    # Elevated writes can leave Administrators as owner under OWNER RIGHTS ACLs.
+    if os.name == 'nt' and ctypes.WinDLL('shell32').IsUserAnAdmin():
+        raise CredentialError('Use a non-administrator PowerShell under the same Windows '
+                              'account as Codex. No changes made.')
+
+
 def is_link(path):
     path = Path(path)
     try:
@@ -118,6 +129,14 @@ def save(root, key, allowed):
 
 
 def read_saved(root):
+    try:
+        return _read_saved(root)
+    except PermissionError:
+        raise CredentialAccessDenied('Access denied to the local credential store. '
+                                     'Check its owner and permissions under the Codex account.') from None
+
+
+def _read_saved(root):
     root = _check_root(root)
     path = root / KEY_FILE
     _check_file(path)
@@ -136,7 +155,7 @@ def read_saved(root):
                 type(record.get('paid')) is not bool):
             raise ValueError
         return record['key'], record['paid']
-    except CredentialError:
+    except (CredentialError, PermissionError):
         raise
     except Exception:
         raise CredentialError('Cannot read the private credential file. Set the key again.') from None

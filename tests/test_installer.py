@@ -15,6 +15,28 @@ import credentials
 import install
 
 
+class PermissionTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == 'nt', 'Windows only')
+    def test_elevated_writes_blocked_before_setup(self):
+        with mock.patch.object(credentials.ctypes, 'WinDLL') as dll, mock.patch.object(install, 'home_path') as home:
+            dll.return_value.IsUserAnAdmin.return_value = 1
+            for action in ('install', 'set-key', 'disable-paid'):
+                with self.assertRaisesRegex(credentials.CredentialError, 'non-administrator'):
+                    install.main([action])
+            home.assert_not_called()
+            dll.return_value.IsUserAnAdmin.return_value = 0
+            credentials.require_standard_user()
+
+    def test_permission_error_is_distinct(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / credentials.KEY_FILE).touch(mode=0o600)
+            with mock.patch.object(Path, 'read_bytes', side_effect=PermissionError('private')):
+                with self.assertRaises(credentials.CredentialAccessDenied) as error:
+                    credentials.read_saved(root)
+                self.assertNotIn('private', str(error.exception))
+
+
 class InstallerTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

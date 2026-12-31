@@ -86,6 +86,12 @@ py -3 install.py install --no-cli
 
 使用隔离 CLI 验证的原因是尽量保留用户原有 `config.toml` 的内容、注释和格式。安装器不会对用户实际的配置运行 `codex mcp remove`，也不会调用 CC Switch。
 
+## Windows 权限与旧版迁移
+
+使用与 Codex 相同的 Windows 帐户，在**普通 PowerShell** 中执行 `install`、`set-key` 和 `disable-paid`。这三项操作会写入或替换文件。管理员终端可能创建所有者为 Administrators 的文件，导致普通进程无法读取。管理员终端的 `status` 成功不代表普通进程可用。
+
+若旧版仅在管理员终端能读凭据，请先确认自己有可用的新 Key，且两个终端的 `CODEX_HOME` 相同。在原管理员终端运行 `py -3.12 install.py clear-key` 会删除本地保存的 Key 及授权，不会撤销站点 Key。然后在普通终端中运行 `py -3.12 install.py install`、`py -3.12 install.py set-key` 和 `py -3.12 install.py status`。若安装目录本身也拒绝访问，请停止并联系管理员检查目录所有者。不要给 Everyone 授权，也不要以管理员身份运行 Codex。
+
 ## 设置支持生图的 API Key
 
 请本人打开本机交互式终端，进入源码仓库目录，执行以下命令。
