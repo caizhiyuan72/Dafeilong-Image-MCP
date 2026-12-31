@@ -23,7 +23,7 @@
 
 1. 在 CC Switch 的 Codex 页面选择你本人信任的自定义 API 账号，确认它已保存为当前 Codex provider。无需为每个账号分别添加 MCP。
 2. 打开 MCP 页面，添加本地 stdio MCP，ID 填 `dafeilong_image_assets`，开启 Codex 应用。如果界面提供 JSON 配置输入框，粘贴下方单个服务器对象。也可以直接复制仓库的 `ccswitch-mcp.json`。
-3. 发布者需要先将 `VERIFIED_COMMIT` 替换成经过审核、已经发布且包含启动器的完整 40 位 Git 提交 SHA，再发布固定版本的配置。占位符模板不能直接启动。不要使用未固定的分支或省略提交标识。
+3. 当前配置已固定到包含启动器且经过审核的完整 Git 提交 SHA；直接复制即可。不要使用未固定的分支或省略提交标识。
 4. 大肥龙原地址可保留空模型。其他站点在 GUI 的 `DFL_IMAGE_MODEL` 填供应商提供的准确图片模型 ID。先保留 `DFL_IMAGE_ALLOW_PAID` 为字符串 `0`。
 5. 保存并启用。导入会同步配置。完全退出并重新打开 Codex，首次启动等待公开代码和依赖准备完成。如果客户端没有保留示例的超时字段，请在其支持的超时设置中为首次安装预留足够时间。
 
@@ -39,7 +39,7 @@
     "--loglevel=error",
     "--logs-max=0",
     "--package",
-    "git+https://github.com/caizhiyuan72/Dafeilong-Image-MCP.git#VERIFIED_COMMIT",
+    "git+https://github.com/caizhiyuan72/Dafeilong-Image-MCP.git#0ccf2190fdb7517bdf9c01be31e372171abede02",
     "--",
     "dafeilong-image-mcp"
   ],
@@ -53,7 +53,7 @@
 }
 ```
 
-使用支持导入链接的 CC Switch 版本时，发布者也可将已固定提交的服务器对象包装为 {"mcpServers":{"dafeilong_image_assets":{...单服务器对象...}}}，按 UTF-8 编码，进行 Base64 编码及 URL 百分号编码，放入 `ccswitch://v1/import?resource=mcp&apps=codex&config=<URLEncodedBase64JSON>`。导入前检查预览中的 ID、应用、命令、参数、提交 SHA 和付费开关。不要在链接或 JSON 内包含 Key。
+使用支持导入链接的 CC Switch 版本时，发布者也可将已固定提交的服务器对象包装为 {"mcpServers":{"dafeilong_image_assets":{...单服务器对象...}}}，按 UTF-8 编码，进行 Base64 编码及 URL 百分号编码，放入 `ccswitch://v1/import?resource=mcp&apps=codex&config=<URLEncodedBase64JSON>`。导入前检查预览中的 ID、应用、命令、参数、提交 SHA 和付费开关。不要在链接或 JSON 内包含 Key。仓库中 [ccswitch-import-link.txt](ccswitch-import-link.txt) 含已生成的一键导入链接（复制到浏览器地址栏打开并确认）；如浏览器不支持自定义协议，使用上面的 GUI JSON 导入方式。
 
 ### 离线检查与付费授权
 

@@ -9,7 +9,7 @@
     "--loglevel=error",
     "--logs-max=0",
     "--package",
-    "git+https://github.com/caizhiyuan72/Dafeilong-Image-MCP.git#VERIFIED_COMMIT",
+    "git+https://github.com/caizhiyuan72/Dafeilong-Image-MCP.git#0ccf2190fdb7517bdf9c01be31e372171abede02",
     "--",
     "dafeilong-image-mcp"
   ],

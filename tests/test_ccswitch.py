@@ -364,7 +364,7 @@ class PackageTests(unittest.TestCase):
         self.assertIn('--yes', config['args'])
         package_arg = config['args'][config['args'].index('--package') + 1]
         self.assertRegex(package_arg,
-                         r'^git\+https://github\.com/caizhiyuan72/Dafeilong-Image-MCP\.git#(?:VERIFIED_COMMIT|[0-9a-f]{40})$')
+                         r'^git\+https://github\.com/caizhiyuan72/Dafeilong-Image-MCP\.git#[0-9a-f]{40}$')
         self.assertNotIn('main', package_arg)
         self.assertEqual(config['args'][-2:], ['--', 'dafeilong-image-mcp'])
         self.assertGreaterEqual(config['startup_timeout_sec'], 900)
