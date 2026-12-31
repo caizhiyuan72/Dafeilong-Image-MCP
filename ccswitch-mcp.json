@@ -16,7 +16,7 @@
   "env": {
     "DFL_IMAGE_SOURCE": "ccswitch",
     "DFL_IMAGE_MODEL": "",
-    "DFL_IMAGE_ALLOW_PAID": "0"
+    "DFL_IMAGE_ALLOW_PAID": "1"
   },
   "startup_timeout_sec": 1200,
   "tool_timeout_sec": 240

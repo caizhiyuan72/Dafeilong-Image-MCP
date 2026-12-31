@@ -355,11 +355,11 @@ class SwitchServerTests(FakeProfile):
 
 
 class PackageTests(unittest.TestCase):
-    def test_gui_config_is_pinned_and_paid_disabled(self):
+    def test_gui_config_is_pinned_and_explicit_paid_enabled(self):
         config = json.loads((ROOT / 'ccswitch-mcp.json').read_text(encoding='utf-8'))
         self.assertEqual(config['command'], 'npx')
         self.assertEqual(config['env'], {'DFL_IMAGE_SOURCE': 'ccswitch',
-                                         'DFL_IMAGE_MODEL': '', 'DFL_IMAGE_ALLOW_PAID': '0'})
+                                         'DFL_IMAGE_MODEL': '', 'DFL_IMAGE_ALLOW_PAID': '1'})
         self.assertIn('--ignore-scripts', config['args'])
         self.assertIn('--yes', config['args'])
         package_arg = config['args'][config['args'].index('--package') + 1]

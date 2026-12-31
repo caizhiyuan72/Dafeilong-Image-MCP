@@ -6,6 +6,8 @@
 
 ## CC Switch 图形界面安装
 
+> **费用提醒：本页的一键导入配置默认 `DFL_IMAGE_ALLOW_PAID=1`，代表持续允许符合条件的付费生图。只有确认所选 API 账号、价格和授权范围并同意后才导入启用。如仅检查安装或不愿付费，请在启用前将其改为 `0`。切换账号前也应改为 `0`，以免新账号继承该授权。官方登录和未确认线路依然被拒绝。**
+
 ### 首次准备
 
 使用已安装的 CC Switch 和 Codex。电脑还需要 Node.js 18 或更高版本及其 npx、Python 3.11 或更高版本及 venv、pip。建议使用 64 位 Python 3.12。Windows 支持 Python Launcher 的 `py -3` 或 `python.exe`，macOS/Linux 支持 `python3` 或 `python`。
@@ -24,7 +26,7 @@
 1. 在 CC Switch 的 Codex 页面选择你本人信任的自定义 API 账号，确认它已保存为当前 Codex provider。无需为每个账号分别添加 MCP。
 2. 打开 MCP 页面，添加本地 stdio MCP，ID 填 `dafeilong_image_assets`，开启 Codex 应用。如果界面提供 JSON 配置输入框，粘贴下方单个服务器对象。也可以直接复制仓库的 `ccswitch-mcp.json`。
 3. 当前配置已固定到包含启动器且经过审核的完整 Git 提交 SHA；直接复制即可。不要使用未固定的分支或省略提交标识。
-4. 大肥龙原地址可保留空模型。其他站点在 GUI 的 `DFL_IMAGE_MODEL` 填供应商提供的准确图片模型 ID。先保留 `DFL_IMAGE_ALLOW_PAID` 为字符串 `0`。
+4. 大肥龙原地址可保留空模型。其他站点在 GUI 的 `DFL_IMAGE_MODEL` 填供应商提供的准确图片模型 ID。模板的 `DFL_IMAGE_ALLOW_PAID` 默认字符串 `1`，表示持续付费授权。仅安装验收时请先改为 `0`，确认账号、价格并愿意付费时才使用 `1`。
 5. 保存并启用。导入会同步配置。完全退出并重新打开 Codex，首次启动等待公开代码和依赖准备完成。如果客户端没有保留示例的超时字段，请在其支持的超时设置中为首次安装预留足够时间。
 
 ```json
@@ -46,7 +48,7 @@
   "env": {
     "DFL_IMAGE_SOURCE": "ccswitch",
     "DFL_IMAGE_MODEL": "",
-    "DFL_IMAGE_ALLOW_PAID": "0"
+    "DFL_IMAGE_ALLOW_PAID": "1"
   },
   "startup_timeout_sec": 1200,
   "tool_timeout_sec": 240
@@ -68,7 +70,7 @@
 | `ccswitch_blocked` | 检查自定义账号、凭据绑定和图片模型，修正后完整重启 Codex |
 | `official_or_unknown` | 停止使用本 MCP 生图，官方会话可使用可用的原生工具 |
 
-确认站点、图片接口、账号权限、价格和数据处理方式后，只有用户本人可以在 CC Switch 的 MCP 环境变量中将 `DFL_IMAGE_ALLOW_PAID` 从 `0` 改为 `1`。保存同步并完整重启 Codex 后生效。这是持续付费许可，后续符合条件的图片请求可能产生费用。撤销时改回 `0`，立即关闭旧 Codex 进程并重新启动。修改配置不会撤回已经发出的请求。
+公开导入模板默认值为 `1`。导入启用前请确认站点、图片接口、账号权限、价格和数据处理方式。若已改为 `0`，只有用户本人可以在 CC Switch 的 MCP 环境变量中重新改为 `1`。保存同步并完整重启 Codex 后生效。这是持续付费许可，后续符合条件的图片请求可能产生费用。撤销时改回 `0`，立即关闭旧 Codex 进程并重新启动。修改配置不会撤回已经发出的请求。
 
 `--yes` 仅允许 npx 非交互获取指定的公开软件包，不赋予生图付费权限。启动器不会查询图片 API、查询余额、测试生图或调用模型列表。
 
