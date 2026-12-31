@@ -167,7 +167,7 @@ def set_interactive(root):
     with warnings.catch_warnings():
         warnings.simplefilter('error', getpass.GetPassWarning)
         try:
-            key = getpass.getpass('Dafeilong Plus API key (hidden): ').strip()
+            key = getpass.getpass('Dafeilong image-enabled API key (hidden): ').strip()
         except getpass.GetPassWarning:
             raise CredentialError('Hidden input is unavailable. No key was stored.') from None
     if not _valid_key(key):
