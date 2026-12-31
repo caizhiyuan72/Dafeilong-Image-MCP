@@ -8,7 +8,7 @@
 
 ### 首次准备
 
-使用已安装的 CC Switch 和 Codex。电脑还需要 Node.js 18 或更高版本及其 npx、Python 3.11 或更高版本及 venv、pip，以及 Git。建议使用 64 位 Python 3.12。Windows 支持 Python Launcher 的 `py -3` 或 `python.exe`，macOS/Linux 支持 `python3` 或 `python`。
+使用已安装的 CC Switch 和 Codex。电脑还需要 Node.js 18 或更高版本及其 npx、Python 3.11 或更高版本及 venv、pip。建议使用 64 位 Python 3.12。Windows 支持 Python Launcher 的 `py -3` 或 `python.exe`，macOS/Linux 支持 `python3` 或 `python`。
 
 缺少这些运行时的用户需要先用各自的图形安装程序或操作系统软件管理器安装，并让 Codex 能通过 PATH 找到它们。CC Switch 负责管理和同步 MCP 注册，运行时由本机提供。无需安装 uvx。Windows 请使用与 Codex 相同的普通用户，避免管理员启动。
 
@@ -39,7 +39,7 @@
     "--loglevel=error",
     "--logs-max=0",
     "--package",
-    "git+https://github.com/caizhiyuan72/Dafeilong-Image-MCP.git#0ccf2190fdb7517bdf9c01be31e372171abede02",
+    "https://codeload.github.com/caizhiyuan72/Dafeilong-Image-MCP/tar.gz/0ccf2190fdb7517bdf9c01be31e372171abede02",
     "--",
     "dafeilong-image-mcp"
   ],
@@ -91,7 +91,7 @@ CC Switch 没有为此 MCP 提供动态模型下拉框。请从供应商控制�
 
 ### 启动器与缓存
 
-npx 获取固定 Git 提交中的公开软件包。启动器直接以参数数组启动 Python，过滤安装子进程环境，使用 Python 隔离模式和固定直接依赖版本，仅从公开 PyPI 安装可用的二进制发行包。不会执行本项目安装器，不会改写系统运行时、CC Switch、provider、正式安装目录或用户 Skill。启动器没有后台更新任务。npx 及 Git 自身的缓存与网络行为由本机客户端管理。
+npx 从 codeload.github.com 下载固定 Git 提交的公开 tar.gz 压缩包，避开部分 npm 版本的 GitFetcher 打包错误。启动器直接以参数数组启动 Python，过滤安装子进程环境，使用 Python 隔离模式和固定直接依赖版本，仅从公开 PyPI 安装可用的二进制发行包。不会执行本项目安装器，不会改写系统运行时、CC Switch、provider、正式安装目录或用户 Skill。启动器没有后台更新任务。npx 及 Git 自身的缓存与网络行为由本机客户端管理。
 
 | 平台 | 独立缓存位置 |
 | --- | --- |
@@ -101,7 +101,7 @@ npx 获取固定 Git 提交中的公开软件包。启动器直接以参数数�
 
 缓存按 Python 身份、平台、启动器、运行代码和依赖文件内容区分。并发首次启动可能分别创建独立环境，只有安装与导入检查成功的环境会被复用。失败环境不会自动删除，也不会作为成功缓存启动。需要清理时先退出 Codex，仅在文件管理器中检查本项目专用缓存目录。启动器的进度和脱敏错误使用 stderr，服务 stdout 保留给 MCP 协议。
 
-首次启动需要 GitHub、npm 相关基础设施和 PyPI 可访问。运行时依赖的直接版本沿用 `requirements.txt`，尚未锁定全部传递依赖哈希。请在可信电脑和可信项目中使用 npx，核实实际运行的 Node、Git、Python 和固定提交。后续升级由用户主动更换经过审核的提交 SHA 完成。
+首次启动需要 codeload.github.com、npm 相关基础设施和 PyPI 可访问。运行时依赖的直接版本沿用 `requirements.txt`，尚未锁定全部传递依赖哈希。请在可信电脑和可信项目中使用 npx，核实实际运行的 Node、Git、Python 和固定提交。后续升级由用户主动更换经过审核的提交 SHA 完成。
 
 ### 使用已有本地 runtime
 
