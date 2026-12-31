@@ -2,6 +2,7 @@
 import base64
 import importlib.util
 import io
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -24,6 +25,10 @@ class ServerTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.dest = Path(temp.name) / 'assets'
+        environment = mock.patch.dict(os.environ, {'DFL_IMAGE_SOURCE': 'manual',
+                                                   'CODEX_HOME': temp.name})
+        environment.start()
+        self.addCleanup(environment.stop)
         out = io.BytesIO()
         Image.new('RGB', (8, 6), (20, 80, 140)).save(out, format='PNG')
         self.raw = out.getvalue()

@@ -1,0 +1,26 @@
+{
+  "name": "dafeilong-image-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local stdio image MCP launcher for an explicitly selected Codex API provider",
+  "type": "commonjs",
+  "bin": {
+    "dafeilong-image-mcp": "bin/dafeilong-image-mcp.cjs"
+  },
+  "files": [
+    "bin/dafeilong-image-mcp.cjs",
+    "credentials.py",
+    "server.py",
+    "probe.py",
+    "requirements.txt",
+    "ccswitch-mcp.json",
+    "skills/dafeilong-image-assets/SKILL.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/caizhiyuan72/Dafeilong-Image-MCP.git"
+  }
+}

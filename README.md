@@ -1,10 +1,123 @@
 # 大肥龙生图 MCP
 
-为 Codex 安装一个独立的本地 stdio MCP 和项目素材 Skill。继续使用当前主模型和 provider，无需手动填写 CC Switch 配置。
+为 Codex 提供本地 stdio 生图 MCP，支持通过 **CC Switch 图形界面添加一个 MCP**，也保留独立安装器、手动配置站点和自动素材 Skill。
 
-**线路保护：官方 ChatGPT 登录或无法确认自定义 API 接入时不走大肥龙，不消耗站内额度。** 只有保存的 Codex 配置中检测到自定义 API 端点，并且模型确认当前会话确实使用该线路，才允许调用付费生图。官方登录使用可用的原生图像工具；本工具不会保证原生生图一定可用或免费。
+**官方 ChatGPT 登录、线路不明、付费未授权或无法验证当前 provider 凭据时，禁止使用本 MCP 付费生图。** 官方会话可使用客户端提供的原生图像工具，其可用性和费用由相应服务决定。
 
-本项目支持大肥龙及兼容 OpenAI 图片生成接口的中转站。用户自行准备对应站点的生图 API Key，在本机终端选择图片模型并决定是否持续授权付费。图片模型独立于 Codex 主模型，无需切换主模型或修改 provider。
+## CC Switch 图形界面安装
+
+### 首次准备
+
+使用已安装的 CC Switch 和 Codex。电脑还需要 Node.js 18 或更高版本及其 npx、Python 3.11 或更高版本及 venv、pip，以及 Git。建议使用 64 位 Python 3.12。Windows 支持 Python Launcher 的 `py -3` 或 `python.exe`，macOS/Linux 支持 `python3` 或 `python`。
+
+缺少这些运行时的用户需要先用各自的图形安装程序或操作系统软件管理器安装，并让 Codex 能通过 PATH 找到它们。CC Switch 负责管理和同步 MCP 注册，运行时由本机提供。无需安装 uvx。Windows 请使用与 Codex 相同的普通用户，避免管理员启动。
+
+### 已有旧版安装时先处理同名注册
+
+- 新用户直接进入下一节。
+- 如果当前 `dafeilong_image_assets` 由旧安装器管理，请先正常卸载旧注册，再让 CC Switch 同步。可以直接要求 Codex 在已审查的旧源码目录执行安装器的 `uninstall` 并验证其他配置保持不变，明确要求保留凭据、不要执行 `clear-key`。用户无需自行输入终端命令。该卸载会移除受管理的运行脚本和 Skill，保留凭据、虚拟环境与所有权清单。
+- 如果希望继续保留旧安装器管理的 MCP 和自动 Skill，可以直接沿用原有安装方式，无需再添加第二个同名 MCP。
+- 如果同名 MCP 已由 CC Switch 管理，请在 GUI 编辑现有条目，或者核实后仅移除该条目再导入。已有同 ID 的导入不会覆盖原条目。不要让 CC Switch 重写仍由安装器标记管理的注册区块，也不要删除其他 MCP 或手动清除安装器标记。
+
+### 添加一个 MCP
+
+1. 在 CC Switch 的 Codex 页面选择你本人信任的自定义 API 账号，确认它已保存为当前 Codex provider。无需为每个账号分别添加 MCP。
+2. 打开 MCP 页面，添加本地 stdio MCP，ID 填 `dafeilong_image_assets`，开启 Codex 应用。如果界面提供 JSON 配置输入框，粘贴下方单个服务器对象。也可以直接复制仓库的 `ccswitch-mcp.json`。
+3. 发布者需要先将 `VERIFIED_COMMIT` 替换成经过审核、已经发布且包含启动器的完整 40 位 Git 提交 SHA，再发布固定版本的配置。占位符模板不能直接启动。不要使用未固定的分支或省略提交标识。
+4. 大肥龙原地址可保留空模型。其他站点在 GUI 的 `DFL_IMAGE_MODEL` 填供应商提供的准确图片模型 ID。先保留 `DFL_IMAGE_ALLOW_PAID` 为字符串 `0`。
+5. 保存并启用。导入会同步配置。完全退出并重新打开 Codex，首次启动等待公开代码和依赖准备完成。如果客户端没有保留示例的超时字段，请在其支持的超时设置中为首次安装预留足够时间。
+
+```json
+{
+  "command": "npx",
+  "args": [
+    "--yes",
+    "--ignore-scripts",
+    "--no-audit",
+    "--no-fund",
+    "--no-update-notifier",
+    "--loglevel=error",
+    "--logs-max=0",
+    "--package",
+    "git+https://github.com/caizhiyuan72/Dafeilong-Image-MCP.git#VERIFIED_COMMIT",
+    "--",
+    "dafeilong-image-mcp"
+  ],
+  "env": {
+    "DFL_IMAGE_SOURCE": "ccswitch",
+    "DFL_IMAGE_MODEL": "",
+    "DFL_IMAGE_ALLOW_PAID": "0"
+  },
+  "startup_timeout_sec": 1200,
+  "tool_timeout_sec": 240
+}
+```
+
+使用支持导入链接的 CC Switch 版本时，发布者也可将已固定提交的服务器对象包装为 {"mcpServers":{"dafeilong_image_assets":{...单服务器对象...}}}，按 UTF-8 编码，进行 Base64 编码及 URL 百分号编码，放入 `ccswitch://v1/import?resource=mcp&apps=codex&config=<URLEncodedBase64JSON>`。导入前检查预览中的 ID、应用、命令、参数、提交 SHA 和付费开关。不要在链接或 JSON 内包含 Key。
+
+### 离线检查与付费授权
+
+可以直接发给 Codex 下面这段话。
+
+> 请检查 dafeilong_image_assets 的工具列表。仅在已确认自定义 API 会话时调用 get_image_connection_mode，告诉我是否配置就绪和是否开启付费。不要打开配置文件、展示凭据、查询模型或真实生图。
+
+| 检查结果 | 下一步 |
+| --- | --- |
+| `ccswitch_configured` 和 `paid_disabled` | 已找到符合要求的本地绑定，付费仍关闭 |
+| `custom_api_configured` 和 `ccswitch_ready` | 本地条件已满足，生成前仍须确认当前实际会话与已保存线路一致 |
+| `ccswitch_blocked` | 检查自定义账号、凭据绑定和图片模型，修正后完整重启 Codex |
+| `official_or_unknown` | 停止使用本 MCP 生图，官方会话可使用可用的原生工具 |
+
+确认站点、图片接口、账号权限、价格和数据处理方式后，只有用户本人可以在 CC Switch 的 MCP 环境变量中将 `DFL_IMAGE_ALLOW_PAID` 从 `0` 改为 `1`。保存同步并完整重启 Codex 后生效。这是持续付费许可，后续符合条件的图片请求可能产生费用。撤销时改回 `0`，立即关闭旧 Codex 进程并重新启动。修改配置不会撤回已经发出的请求。
+
+`--yes` 仅允许 npx 非交互获取指定的公开软件包，不赋予生图付费权限。启动器不会查询图片 API、查询余额、测试生图或调用模型列表。
+
+### 多账号与线路保护
+
+- `DFL_IMAGE_SOURCE=ccswitch` 只使用 `CODEX_HOME/config.toml` 中当前明确选中的自定义 provider，未提供 `CODEX_HOME` 时使用当前用户的 `~/.codex/config.toml`。采用自定义 Codex 目录时，请确保 GUI 启动的 MCP 收到相同的 `CODEX_HOME` 绝对路径。
+- 典型受支持配置由 CC Switch 写入 `model_provider = "custom"` 和 `[model_providers.custom]`。该表必须同时具有可信 HTTPS `base_url` 和明确的 `experimental_bearer_token`。使用已有绑定时无需再次输入 Key。若 CC Switch 的“非接管切换时保留官方登录”已开启，第三方线路可能仍标记为 requires_openai_auth=true；本 MCP 为避免官方登录误用而拒绝该状态。需要纯 API 接入时，可在 CC Switch 图形设置中关闭该选项后重新选择第三方账号并重启 Codex（切回官方卡后由 CC Switch 恢复登录）。详见 [CC Switch 官方说明](https://github.com/farion1231/cc-switch/issues/10275)。本项目不会代你修改该设置。
+- 程序通过标准 TOML 解析器读取有限大小的 Codex 配置文件，只选择当前 provider 表，不枚举其他账号。不会打开 CC Switch 数据库、`auth.json`、OAuth 存储或手动安装的 `credentials.dat`，不会回退到 `DFL_IMAGE_API_KEY` 或全局 `OPENAI_API_KEY`。
+- 此版本保守拒绝仅有 `env_key` 的配置、动态认证、额外认证请求头、未知 provider 字段、要求 OpenAI 登录的配置、已知官方域名、本地代理和无法确认的线路。仅使用旧式 `auth.json` 的用户可以升级 CC Switch，或者继续使用独立手动安装方式。不要把全局登录凭据复制进 MCP 配置。
+- 仅允许符合校验的 HTTPS 域名。实际发出授权请求前验证 DNS 返回的全部地址均为允许的公网地址，并连接已检查的地址，保留原域名的 HTTPS 证书校验和 Host。禁止环境代理、重定向及自动重试。离线检查不解析 DNS，因此就绪状态不能证明网络可达。
+- MCP 在 Python 服务进程启动时绑定当前 provider、账号名称字段、端点、token、模型和付费设置。后续检查或生成时发现变化，会锁定该进程并拒绝继续使用，即使又切回原账号也需要重启。切换账号、切换线路、修改模型或授权后请完整退出并重启 Codex，再建立对应的新会话。
+- 保存的配置不能证明正在运行的会话使用同一账号。启动参数、临时覆盖、客户端内部路由、两次读取之间发生又恢复的变化，以及远端中转站背后的登录方式无法被完全识别。当前会话未确认或与保存线路不一致时，不得设置 `api_session_confirmed=true`。已有请求也无法通过切换账号撤回。
+- MCP 的持续授权属于此 MCP 配置。切换到另一账号并重启前应先将付费开关改回 `0`，确认新账号收费和权限后再由本人开启。已开启的 GUI 开关会随新进程继续生效。
+
+### 模型与兼容性
+
+CC Switch 没有为此 MCP 提供动态模型下拉框。请从供应商控制台获得准确模型名，手动填写 `DFL_IMAGE_MODEL`。仅当规范化地址恰好为 `https://ccc.caizhiyuanyuan.top/v1` 时，空值使用 `gpt-image-2.6-1k`。其他站点必须明确填写。根地址会按原有规则补充 `/v1`。
+
+供应商需支持 `POST <Base URL>/images/generations`、Bearer 认证、单张 1024×1024 和 `response_format=b64_json`。只支持聊天生成、异步任务、返回 URL 或其他认证协议的服务无法直接使用。若当前主模型站点不支持该接口，可保留原有的手动安装方式并独立配置另一家生图站。不要自动改用其他账号或付费服务。
+
+### 启动器与缓存
+
+npx 获取固定 Git 提交中的公开软件包。启动器直接以参数数组启动 Python，过滤安装子进程环境，使用 Python 隔离模式和固定直接依赖版本，仅从公开 PyPI 安装可用的二进制发行包。不会执行本项目安装器，不会改写系统运行时、CC Switch、provider、正式安装目录或用户 Skill。启动器没有后台更新任务。npx 及 Git 自身的缓存与网络行为由本机客户端管理。
+
+| 平台 | 独立缓存位置 |
+| --- | --- |
+| Windows | `%USERPROFILE%\AppData\Local\dafeilong-image-mcp-cache` |
+| macOS | `~/Library/Caches/dafeilong-image-mcp-cache` |
+| Linux | `~/.cache/dafeilong-image-mcp-cache` |
+
+缓存按 Python 身份、平台、启动器、运行代码和依赖文件内容区分。并发首次启动可能分别创建独立环境，只有安装与导入检查成功的环境会被复用。失败环境不会自动删除，也不会作为成功缓存启动。需要清理时先退出 Codex，仅在文件管理器中检查本项目专用缓存目录。启动器的进度和脱敏错误使用 stderr，服务 stdout 保留给 MCP 协议。
+
+首次启动需要 GitHub、npm 相关基础设施和 PyPI 可访问。运行时依赖的直接版本沿用 `requirements.txt`，尚未锁定全部传递依赖哈希。请在可信电脑和可信项目中使用 npx，核实实际运行的 Node、Git、Python 和固定提交。后续升级由用户主动更换经过审核的提交 SHA 完成。
+
+### 使用已有本地 runtime
+
+如果已有独立、可信、包含本版本代码的本地 Python 虚拟环境及 `server.py`，也可以直接在 CC Switch 注册，跳过 npx。把 `command` 设为该虚拟环境 Python 的绝对路径，将 `args` 设为 `-I`、`-B`、`server.py` 的绝对路径三个独立参数。保留示例中的三个环境变量。Windows 的 Python 位于虚拟环境的 `Scripts/python.exe`，macOS/Linux 位于 `bin/python`。
+
+需要复用旧安装器的运行环境时，请先准备独立的公开运行脚本副本并核实其来源。旧安装器正常卸载后会保留虚拟环境，但会移除受管理的 `server.py` 和 `credentials.py`。不要将 GUI 注册指向已被卸载的脚本，也不要把私人凭据复制到公开源码目录。
+
+### 可选的自动素材 Skill
+
+单独添加 MCP 即可发现和调用工具。若希望 Codex 在游戏或网页项目确实需要原创位图时更主动地选择该工具，可在 CC Switch 的 Skills 页面从公开仓库 `https://github.com/caizhiyuan72/Dafeilong-Image-MCP` 导入 `skills/dafeilong-image-assets`，为 Codex 启用。已安装的同名 Skill 可以继续使用，不要重复注册。原有独立安装器仍自动安装 Skill。
+
+使用 CC Switch 方式撤销注册时，在 MCP 页面关闭或移除该条目，完全退出并重启 Codex。Skill 可在 Skills 页面单独管理。该操作不会删除其他工具、站点账号或私人凭据。
+
+## 独立手动安装方式
+
+以下部分适用于需要独立凭据、独立图片站点或保留原安装器工作流的用户。仅使用上述 CC Switch 图形界面方案的用户可以跳过安装器及终端操作。
 
 ## 直接发给 Codex 的安装指令
 
@@ -122,7 +235,7 @@ python3 install.py set-key
 
 安装、`status` 和模型选择均不进行真实生图测试。只有满足线路检查、当前会话确认和付费许可后，`generate_image` 才会发送图片请求。MCP 调用参数无法指定或覆盖站点、模型、Key 和付费许可。
 
-不要把 Key 发送给聊天助手、写入命令行参数、提交到 Git、粘贴到 `config.toml`、放在提示词或截图中。安装器没有接收明文 Key 的命令行参数，也不会从 CC Switch、其他应用、浏览器或其他 provider 的配置中导入 Key。
+不要把 Key 发送给聊天助手、写入命令行参数、提交到 Git、手动粘贴到 `config.toml`、放在提示词或截图中。独立安装器没有接收明文 Key 的命令行参数，也不会从 CC Switch、其他应用、浏览器或其他 provider 的配置中导入 Key。CC Switch 模式仅使用该应用已保存的当前 provider 明确绑定，原配置文件的保密性仍由本机账户、文件权限和 CC Switch 管理。
 
 v2 凭据将站点地址、图片模型、Key 和付费许可保存在同一份原子替换的记录中。已有 v1 凭据自动沿用原大肥龙地址、原图片模型和已有授权，读取时无需重新设置。Windows 的本地凭据使用 DPAPI 当前用户作用域加密。macOS/Linux 的本地凭据文件为明文私有文件，安装目录要求当前用户所有且权限为 `0700`，文件权限为 `0600`。同一系统用户运行的其他程序仍可能访问其有权读取的资料。请保护自己的系统账户，避免在共享、同步或 Git 工作目录内存放凭据。
 
@@ -141,8 +254,10 @@ py -3 install.py clear-key
 
 | 变量 | 含义 |
 | --- | --- |
-| `DFL_IMAGE_API_KEY` | 当前进程提供的原大肥龙站点 Key，优先于本地私有存储 |
-| `DFL_IMAGE_ALLOW_PAID` | 使用环境变量 Key 时必须明确为 `1` 才允许付费调用。其他值禁用付费 |
+| `DFL_IMAGE_SOURCE` | 未设置沿用原有环境 Key 优先逻辑。`manual` 仅用私有存储，`env` 仅用环境 Key，`ccswitch` 仅用当前 provider 的进程绑定。其他值拒绝 |
+| `DFL_IMAGE_API_KEY` | 原有环境变量模式的大肥龙站点 Key。CC Switch 模式忽略此变量 |
+| `DFL_IMAGE_MODEL` | CC Switch 模式的图片模型 ID，其他来源继续使用各自原有模型 |
+| `DFL_IMAGE_ALLOW_PAID` | 环境 Key 和 CC Switch 模式只有精确字符串 `1` 才允许付费。私有存储模式可用其他值关闭已有许可，不能通过 `1` 提升未授权记录 |
 | `DFL_IMAGE_OUTPUT_DIR` | 未传 `output_dir` 时的默认保存目录 |
 
 环境变量 Key 始终使用原大肥龙地址和 `gpt-image-2.6-1k`，不会继承本地保存的自定义地址、模型或付费许可。使用自定义站点前，请从启动 MCP 的进程环境中移除 `DFL_IMAGE_API_KEY`。只设置 `DFL_IMAGE_ALLOW_PAID=1` 不会开启原本未授权的本地凭据。显式设置其他值可以关闭当前进程的付费生成。
@@ -167,7 +282,7 @@ py -3 install.py clear-key
 
 素材 Skill 还会指导 Codex 在真实需要位图的游戏或网页项目中选择该工具，同时优先复用现有素材。Skill 的自动选择取决于 Codex 客户端、当前任务、用户指令和其他已安装工具，无法保证每次对话都会自动触发。用户对本次任务明确禁止生成或费用时，Skill 要求停止生成。
 
-服务端强制检查本地付费许可。它无法自行理解完整聊天上下文，因此用户对单次任务的限制还依赖客户端遵守。希望彻底阻止后续付费请求时，请执行 `disable-paid`，并确保没有另行设置允许付费的环境变量。
+服务端强制检查所选来源的付费许可。它无法自行理解完整聊天上下文，因此用户对单次任务的限制还依赖客户端遵守。CC Switch 用户应在 GUI 将 `DFL_IMAGE_ALLOW_PAID` 改回 `0` 并完整重启 Codex。独立安装器用户可以执行 `disable-paid`，并确保没有另行设置允许付费的环境变量。两种来源分别管理许可。
 
 ### 工具参数
 
@@ -184,7 +299,7 @@ py -3 install.py clear-key
 
 服务端允许写入当前系统用户有权限访问的目标目录。它没有实现工作区路径沙箱。只应向可信客户端提供工具，并检查生成目标确实位于预期项目中。
 
-## 安装目录和配置保护
+## 独立安装器的安装目录和配置保护
 
 默认使用 `CODEX_HOME` 环境变量指定的目录，未指定时使用用户主目录下的 `.codex`。
 
@@ -214,7 +329,7 @@ py -3 install.py clear-key
 - 用户配置文件原内容尽量逐字节保留。其他工具若重新排版或删除了安装器标记，安装器会拒绝自动接管该区块。
 - 不要同时使用多个程序修改 Codex 配置。系统断电、进程被强制终止等情况可能留下锁文件或未完成的环境，脚本无法保证跨多个文件的系统级事务。
 
-## 命令与参数
+## 独立安装器命令与参数
 
 | 命令 | 功能 |
 | --- | --- |
@@ -238,7 +353,7 @@ py -3 install.py clear-key
 
 `--codex` 和 `--no-cli` 不能同时使用。`status` 不调用真实图片接口，也不查询远端账户。
 
-## 升级
+## 独立安装器升级
 
 先确认源码目录没有需要保留的未提交修改，查看和审查上游变更后执行。
 
@@ -256,9 +371,9 @@ py -3 install.py install --rebuild
 
 安装器不会主动覆盖 Key 或改变已有付费许可。完成后重启 Codex。依赖变化或强制重建时，新环境使用独立目录，旧环境保留以降低失败时破坏可用安装的风险。
 
-## 卸载
+## 独立安装器卸载
 
-如需同时删除本项目保存的 Key，请先在本机运行 `clear-key`。
+迁移到 CC Switch 时只执行 `uninstall`，保留凭据。下面包含 `clear-key` 的完整示例仅适用于明确希望同时删除私人凭据的用户。
 
 ```powershell
 py -3 install.py clear-key
@@ -286,6 +401,14 @@ python3 -m unittest discover -s tests -v
 ```
 
 测试覆盖安装、重复安装、升级失败回滚、临时 HOME、CLI 隔离、参数保密、配置冲突、旧 MCP 保留、卸载以及凭据许可逻辑。新增用例覆盖旧凭据兼容、自定义站点绑定、环境 Key 隔离、模型过滤与选择、安全 URL、拒绝重定向及 SDK 请求参数。模型查询使用模拟连接，不访问真实站点。服务端测试沿用原有依赖检测，使用已安装的私有虚拟环境 Python 运行相同命令可执行完整服务端模拟测试。所有测试均无需真实 Key，不进行真实生图。
+
+### CC Switch 离线回归
+
+保留已有 39 项测试。新增 `tests/test_ccswitch.py` 使用临时 Codex 配置和模拟环境覆盖多账号选择、单来源隔离、官方与未知线路拒绝、动态认证拒绝、端点校验、模型默认值、精确付费开关、启动绑定与检测变化后锁定。
+
+安装了 Node 时还会离线检查启动器。测试用临时用户目录、模拟 Python 子进程和模拟安装结果检查失败恢复、缓存复用、参数数组、环境过滤及 stdout 隔离，不运行 npx 或 pip 安装。安装了 Python 运行依赖时会使用真实 OpenAI SDK 构造图片请求，在 HTTPX 传输边界模拟返回值，同时禁止真实 socket 连接。该测试检查所选站点、TLS 域名、认证、模型和请求结构。
+
+完整验收需要在已有运行依赖的 Python 环境中运行上述测试，并确认未因缺少 Node 或 Python 依赖跳过相关用例。发布前另行检查固定 Git 提交的实际 npx 获取、Windows GUI 首次启动、重复启动、MCP 握手、账号切换和授权关闭。不要使用真实付费请求作为安装验收。
 
 ### 独立临时 CODEX_HOME 和真实 MCP 握手
 
@@ -327,6 +450,8 @@ python3 install.py uninstall --codex-home "$TEST_HOME"
 - 本项目没有对生成效果、远端模型持续可用性、第三方服务收费或所有 Codex 版本的 Skill 自动触发作保证。
 
 
-## 首次发布验收
+## 历史首次发布验收
+
+以下为旧版独立安装器的历史记录。新增 CC Switch 方案需要另行完成平台和客户端验收。
 
 Windows Python 3.12：19 项离线测试通过；真实桌面 Codex CLI 自动发现、隔离环境安装、MCP initialize / tools/list、重复安装及卸载均通过；其他配置逐字节保持不变。未使用真实 Key、未额外产生生图费用。macOS/Linux 安装方式尚未在真实设备验收，自动生图触发率也不作保证。
