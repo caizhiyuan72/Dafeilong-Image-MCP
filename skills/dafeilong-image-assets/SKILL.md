@@ -9,10 +9,10 @@ description: Generate bitmap assets through dafeilong_image_assets ONLY in confi
 
 ## 使用条件
 
-- 先辨认当前主模型接入方式：官方ChatGPT账号登录时原样使用Codex自带生图（如果可用），绝不调用大肥龙付费生成；不能判断时同样不调用。大肥龙Key存在不代表当前主模型是API接入。
+- 先辨认当前主模型接入方式：官方ChatGPT账号登录时默认直接使用Codex自带生图（如果可用），不要选择或尝试调用大肥龙的任何工具，也不因用户点名改用大肥龙；不能判断时同样不调用付费生成。原生工具不可用时说明情况，不自动回退到大肥龙。大肥龙Key存在不代表当前主模型是API接入。
 - 自定义API接入时可调用免费的 `get_image_connection_mode` 检查已保存的Codex线路。仅当返回 `custom_api_configured` 且确认当前会话实际也使用自定义API时，才调用 `generate_image` 并传 `api_session_confirmed: true`。会话覆盖配置或模式不明时不要猜测，也不要强行设为true。官方或未知的调用会在收到请求前被服务端拒绝。
 
-- 用户明确要求创作图片时，或正在实现游戏、网页且确实需要原创位图时，考虑调用 `dafeilong_image_assets` 的 `generate_image`。Codex 中工具名也可能显示为 `mcp__dafeilong_image_assets__generate_image`。
+- 只有上述已确认自定义API接入的条件成立时，且用户明确要求创作图片或游戏、网页确实需要原创位图，才考虑调用 `dafeilong_image_assets` 的 `generate_image`。Codex 中工具名也可能显示为 `mcp__dafeilong_image_assets__generate_image`。
 - 例子包括游戏场景、角色立绘、纹理和网页主视觉。先检查项目已有素材和用户提供的资源。已有资源足够时直接复用。
 - 常规代码、调试、文档、表格、纯文字、页面布局、按钮、简单图标和可直接实现的几何图形无需生图。不要为了装饰或测试调用付费工具。
 - 用户禁止生图、禁止联网、禁止付费、指定只用现有素材，或当前任务超出其授权时，不调用。任务中的限制优先于以前保存的许可。
