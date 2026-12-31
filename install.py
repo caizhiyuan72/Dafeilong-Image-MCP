@@ -484,13 +484,19 @@ def status(home, root):
     print('Python: ' + str(python_in(root / state['environment'])))
     probe(root, home, state['environment'])
     print('Offline initialize and tools/list: OK (generate_image).')
+    if os.environ.get(credentials.SOURCE_ENV) == 'ccswitch':
+        print('CC Switch mode requires the running MCP binding. Check get_image_connection_mode in Codex.')
+        print('No credential store or provider was queried by this status check.')
+        return
     try:
         selected = credentials.resolve_config(root)
     except credentials.CredentialAccessDenied as exc:
         raise InstallError(str(exc) + ' No API request was sent.') from None
     except Exception:
         raise InstallError('Credential file or environment is invalid. No API request was sent.') from None
-    source = 'current shell environment' if credentials.KEY_ENV in os.environ else 'private store'
+    mode = credentials.image_source()
+    use_env = mode == 'env' or (mode == 'legacy' and credentials.KEY_ENV in os.environ)
+    source = 'current shell environment' if use_env else 'private store'
     print('Key: ' + ('configured via ' + source if selected.key else 'not configured'))
     if selected.key:
         endpoint = 'default' if selected.base_url == credentials.DEFAULT_BASE_URL else 'custom'

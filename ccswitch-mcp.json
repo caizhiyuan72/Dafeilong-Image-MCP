@@ -1,0 +1,23 @@
+{
+  "command": "npx",
+  "args": [
+    "--yes",
+    "--ignore-scripts",
+    "--no-audit",
+    "--no-fund",
+    "--no-update-notifier",
+    "--loglevel=error",
+    "--logs-max=0",
+    "--package",
+    "https://codeload.github.com/caizhiyuan72/Dafeilong-Image-MCP/tar.gz/0ccf2190fdb7517bdf9c01be31e372171abede02",
+    "--",
+    "dafeilong-image-mcp"
+  ],
+  "env": {
+    "DFL_IMAGE_SOURCE": "ccswitch",
+    "DFL_IMAGE_MODEL": "",
+    "DFL_IMAGE_ALLOW_PAID": "1"
+  },
+  "startup_timeout_sec": 1200,
+  "tool_timeout_sec": 240
+}

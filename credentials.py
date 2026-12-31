@@ -8,6 +8,8 @@ import os
 import re
 import stat
 import tempfile
+import threading
+import tomllib
 import warnings
 from contextlib import closing
 from dataclasses import dataclass, field, replace
@@ -17,6 +19,8 @@ from urllib.parse import urlsplit
 KEY_FILE = 'credentials.dat'
 KEY_ENV = 'DFL_IMAGE_API_KEY'
 PAID_ENV = 'DFL_IMAGE_ALLOW_PAID'
+SOURCE_ENV = 'DFL_IMAGE_SOURCE'
+MODEL_ENV = 'DFL_IMAGE_MODEL'
 DEFAULT_BASE_URL = 'https://ccc.caizhiyuanyuan.top/v1'
 DEFAULT_MODEL = 'gpt-image-2.6-1k'
 MAX_MODEL_LENGTH = 256
@@ -27,8 +31,8 @@ MAX_LIST_BYTES = 2 * 1024 * 1024
 class Config:
     key: str | None = field(repr=False)
     paid: bool
-    base_url: str = DEFAULT_BASE_URL
-    model: str = DEFAULT_MODEL
+    base_url: str = field(default=DEFAULT_BASE_URL, repr=False)
+    model: str = field(default=DEFAULT_MODEL, repr=False)
 
     @property
     def public_model(self):
@@ -168,6 +172,195 @@ def normalize_base_url(value):
 def _valid_model(model):
     return (isinstance(model, str) and 1 <= len(model) <= MAX_MODEL_LENGTH and
             model.isprintable() and model == model.strip())
+
+
+class SwitchError(CredentialError):
+    """Only fixed, non-sensitive messages may be used for these errors."""
+
+
+SWITCH_UNAVAILABLE = ('CC Switch custom API configuration is unavailable or ambiguous. '
+                      'Check the saved Codex provider and restart Codex.')
+SWITCH_AUTH = ('A supported provider-bound bearer token is required. '
+               'Upgrade CC Switch or use the separate manual installation. '
+               'Global auth.json, OAuth and environment-key bindings are unsupported.')
+SWITCH_MODEL = ('Set DFL_IMAGE_MODEL to the image model ID in the CC Switch MCP '
+                'environment and restart Codex.')
+SWITCH_CHANGED = ('The saved provider, authentication or image settings changed. '
+                  'Restart Codex and confirm the new API session before generating.')
+SWITCH_FIELDS = frozenset({
+    'name', 'base_url', 'experimental_bearer_token', 'wire_api',
+    'requires_openai_auth', 'request_max_retries', 'stream_max_retries',
+    'stream_idle_timeout_ms', 'supports_websockets', 'websocket_connect_timeout_ms',
+})
+OFFICIAL_DOMAINS = (
+    'openai.com', 'chatgpt.com', 'openai.org', 'openai.azure.com',
+    'oaistatic.com', 'oaiusercontent.com', 'chat.com',
+)
+
+
+def image_source():
+    value = os.environ.get(SOURCE_ENV)
+    if value is None:
+        return 'legacy'
+    if value not in ('manual', 'env', 'ccswitch'):
+        raise CredentialError('Invalid DFL_IMAGE_SOURCE. No credential source selected.')
+    return value
+
+
+def custom_provider_id(value):
+    if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', value):
+        return False
+    compact = re.sub(r'[-_]', '', value.casefold())
+    if compact in ('', 'default', 'unknown', 'builtin', 'azure', 'ollama', 'lmstudio'):
+        return False
+    return not any(word in compact for word in (
+        'openai', 'chatgpt', 'official', 'oauth', 'codex', 'proxy', 'localhost'))
+
+
+def official_host(host):
+    host = host.lower().rstrip('.')
+    return any(host == domain or host.endswith('.' + domain)
+               for domain in OFFICIAL_DOMAINS)
+
+
+def _switch_endpoint(value):
+    try:
+        endpoint = normalize_base_url(value)
+        url = urlsplit(endpoint)
+        host = url.hostname or ''
+    except (CredentialError, ValueError):
+        raise SwitchError(SWITCH_UNAVAILABLE) from None
+    # This check is entirely offline. Actual DNS results are checked at dispatch.
+    if (url.scheme != 'https' or official_host(host) or '.' not in host or
+            host.endswith(('.localhost', '.local', '.localdomain', '.internal', '.lan', '.home')) or
+            not re.fullmatch(r'[a-z][a-z0-9-]*', host.rsplit('.', 1)[-1]) or
+            any(label in ('openai', 'chatgpt', 'localhost', 'oauth')
+                for label in host.split('.'))):
+        raise SwitchError(SWITCH_UNAVAILABLE)
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return endpoint
+    raise SwitchError(SWITCH_UNAVAILABLE)
+
+
+def _switch_token(table):
+    # A provider-local literal is the only binding we can verify without looking
+    # into other accounts, authentication stores or unrelated environment keys.
+    if (set(table) - SWITCH_FIELDS or
+            table.get('requires_openai_auth', False) is not False):
+        raise SwitchError(SWITCH_AUTH)
+    token = table.get('experimental_bearer_token')
+    if (not _valid_key(token) or not re.fullmatch(r'[A-Za-z0-9._~+/-]+=*', token) or
+            token.casefold() in ('none', 'null', 'dummy', 'placeholder', 'proxy_managed',
+                                 'cc_switch_proxy', 'ccswitch_proxy', 'oauth', 'chatgpt') or
+            token.startswith(('eyJ', 'ya29.', 'oauth-'))):
+        raise SwitchError(SWITCH_AUTH)
+    return token
+
+
+@dataclass(frozen=True, repr=False)
+class SwitchBinding:
+    provider: str
+    name: str
+    endpoint_literal: str
+    config: Config
+
+
+def _switch_binding(document):
+    if not isinstance(document, dict):
+        raise SwitchError(SWITCH_UNAVAILABLE)
+    provider = document.get('model_provider')
+    providers = document.get('model_providers')
+    if (not custom_provider_id(provider) or not isinstance(providers, dict) or
+            any(key in document for key in (
+                'profile', 'openai_base_url', 'chatgpt_base_url', 'auth_command',
+                'auth', 'experimental_bearer_token', 'env_key')) or
+            document.get('forced_login_method', 'api') != 'api'):
+        raise SwitchError(SWITCH_UNAVAILABLE)
+    table = providers.get(provider)
+    if not isinstance(table, dict):
+        raise SwitchError(SWITCH_UNAVAILABLE)
+    name = table.get('name', provider)
+    if (not isinstance(name, str) or not name.strip() or len(name) > 256 or
+            not name.isprintable() or any(word in name.casefold() for word in (
+                'chatgpt', 'official', 'oauth', 'proxy', '官方', '代理')) or
+            name.strip().casefold() in ('openai', 'codex', 'unknown', 'default')):
+        raise SwitchError(SWITCH_UNAVAILABLE)
+    if table.get('wire_api', 'responses') not in ('responses', 'chat'):
+        raise SwitchError(SWITCH_UNAVAILABLE)
+    literal = table.get('base_url')
+    endpoint = _switch_endpoint(literal)
+    token = _switch_token(table)
+    model = os.environ.get(MODEL_ENV, '')
+    if not model and endpoint == DEFAULT_BASE_URL:
+        model = DEFAULT_MODEL
+    if not _valid_model(model) or token in model:
+        raise SwitchError(SWITCH_MODEL)
+    if token in endpoint:
+        raise SwitchError(SWITCH_AUTH)
+    config = Config(token, os.environ.get(PAID_ENV) == '1', endpoint, model)
+    return SwitchBinding(provider, name, literal, config)
+
+
+def switch_config_path():
+    raw = os.environ.get('CODEX_HOME')
+    home = Path(raw).expanduser() if raw else Path.home() / '.codex'
+    if (not home.is_absolute() or '..' in home.parts or
+            (os.name == 'nt' and str(home).startswith('\\\\'))):
+        raise SwitchError(SWITCH_UNAVAILABLE)
+    return home / 'config.toml'
+
+
+def read_switch_binding(path):
+    try:
+        path = Path(path)
+        if (is_link(path.parent) or is_link(path) or not path.is_file() or
+                path.stat().st_size > 4 * 1024 * 1024):
+            raise SwitchError(SWITCH_UNAVAILABLE)
+        with path.open('rb') as stream:
+            raw = stream.read(4 * 1024 * 1024 + 1)
+        if len(raw) > 4 * 1024 * 1024:
+            raise SwitchError(SWITCH_UNAVAILABLE)
+        document = tomllib.loads(raw.decode('utf-8-sig'))
+        return _switch_binding(document)
+    except SwitchError:
+        raise
+    except Exception:
+        raise SwitchError(SWITCH_UNAVAILABLE) from None
+
+
+class CCSwitchSession:
+    """Bind once at MCP startup. A detected change permanently closes this session."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._initial = None
+        self._failure = SWITCH_UNAVAILABLE
+        try:
+            if image_source() != 'ccswitch':
+                return
+            self._path = switch_config_path()
+            self._initial = read_switch_binding(self._path)
+            self._failure = None
+        except SwitchError as exc:
+            self._failure = str(exc)
+        except Exception:
+            self._failure = SWITCH_UNAVAILABLE
+
+    def current(self):
+        with self._lock:
+            if self._failure is not None:
+                raise SwitchError(self._failure)
+            try:
+                if (image_source() != 'ccswitch' or switch_config_path() != self._path or
+                        read_switch_binding(self._path) != self._initial):
+                    raise SwitchError(SWITCH_CHANGED)
+            except Exception:
+                self._failure = SWITCH_CHANGED
+                self._initial = None
+                raise SwitchError(SWITCH_CHANGED) from None
+            return self._initial.config
 
 
 def _model_ids(document, key):
@@ -336,10 +529,15 @@ def resolve(root):
     return config.key, config.paid
 
 
-def resolve_config(root):
-    # Select the entire credential record from exactly one source.
-    if KEY_ENV in os.environ:
-        key = os.environ[KEY_ENV].strip()
+def resolve_config(root, *, session=None):
+    # Select one complete record. An existing session may never fall back.
+    if session is not None:
+        return session.current()
+    source = image_source()
+    if source == 'ccswitch':
+        raise SwitchError('CC Switch requires a bound MCP process. Restart Codex.')
+    if source == 'env' or (source == 'legacy' and KEY_ENV in os.environ):
+        key = os.environ.get(KEY_ENV, '').strip()
         if not key:
             return Config(None, False)
         if not _valid_key(key):
