@@ -1,16 +1,38 @@
 """Private Dafeilong credentials. Never print or return secrets through MCP."""
 import ctypes
 import getpass
+import http.client
+import ipaddress
 import json
 import os
+import re
 import stat
 import tempfile
 import warnings
+from contextlib import closing
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+from urllib.parse import urlsplit
 
 KEY_FILE = 'credentials.dat'
 KEY_ENV = 'DFL_IMAGE_API_KEY'
 PAID_ENV = 'DFL_IMAGE_ALLOW_PAID'
+DEFAULT_BASE_URL = 'https://ccc.caizhiyuanyuan.top/v1'
+DEFAULT_MODEL = 'gpt-image-2.6-1k'
+MAX_MODEL_LENGTH = 256
+MAX_LIST_BYTES = 2 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class Config:
+    key: str | None = field(repr=False)
+    paid: bool
+    base_url: str = DEFAULT_BASE_URL
+    model: str = DEFAULT_MODEL
+
+    @property
+    def public_model(self):
+        return '[redacted]' if self.key and self.key in self.model else self.model
 
 
 class CredentialError(RuntimeError):
@@ -99,13 +121,149 @@ def _valid_key(key):
             all(33 <= ord(ch) <= 126 for ch in key))
 
 
-def save(root, key, allowed):
+def normalize_base_url(value):
+    error = 'Invalid Base URL. Use HTTPS or loopback HTTP without credentials, query or fragment.'
+    if (not isinstance(value, str) or not 1 <= len(value) <= 2048 or
+            not value.isascii() or not value.isprintable() or
+            any(ch in value for ch in ' \\@?#%')):
+        raise CredentialError(error)
+    try:
+        url = urlsplit(value)
+        host = url.hostname or ''
+        port = url.port
+    except ValueError:
+        raise CredentialError(error) from None
+    if url.scheme not in ('https', 'http') or not host or port == 0:
+        raise CredentialError(error)
+    authority = '[' + host + ']' if ':' in host else host
+    if port is not None:
+        authority += ':' + str(port)
+    if authority != url.netloc.lower():
+        raise CredentialError(error)
+    try:
+        loopback = ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        if (len(host) > 253 or any(not re.fullmatch(
+                r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label)
+                for label in host.split('.'))):
+            raise CredentialError(error) from None
+        loopback = host == 'localhost'
+    if url.scheme == 'http':
+        if not loopback:
+            raise CredentialError(error)
+        # Pin plaintext localhost to a literal loopback address.
+        if host == 'localhost':
+            authority = '127.0.0.1' + (':' + str(port) if port is not None else '')
+    path = url.path
+    if (not re.fullmatch(r"[A-Za-z0-9._~!$&'()*+,;=:/-]*", path) or
+            '//' in path or any(part in ('.', '..') for part in path.split('/'))):
+        raise CredentialError(error)
+    path = path.rstrip('/') or '/v1'
+    result = url.scheme + '://' + authority + path
+    if len(result) > 2048:
+        raise CredentialError(error)
+    return result
+
+
+def _valid_model(model):
+    return (isinstance(model, str) and 1 <= len(model) <= MAX_MODEL_LENGTH and
+            model.isprintable() and model == model.strip())
+
+
+def _model_ids(document, key):
+    data = document.get('data') if isinstance(document, dict) else None
+    if not isinstance(data, list):
+        return []
+    result = []
+    seen = set()
+    for item in data:
+        model = item.get('id') if isinstance(item, dict) else None
+        if (not _valid_model(model) or model in seen or key in model):
+            continue
+        seen.add(model)
+        result.append(model)
+    return result
+
+
+def fetch_models(base_url, key):
+    # Direct connections have no redirect, proxy, netrc or retry handling.
+    url = urlsplit(normalize_base_url(base_url))
+    if not _valid_key(key):
+        raise CredentialError('Invalid API key.')
+    connection = (http.client.HTTPSConnection if url.scheme == 'https'
+                  else http.client.HTTPConnection)
+    try:
+        with closing(connection(url.hostname, url.port, timeout=15)) as client:
+            client.request('GET', url.path + '/models', headers={
+                'Authorization': 'Bearer ' + key,
+                'Accept': 'application/json',
+                'Accept-Encoding': 'identity',
+                'Connection': 'close',
+            })
+            with closing(client.getresponse()) as response:
+                if response.status != 200:
+                    return []
+                raw = response.read(MAX_LIST_BYTES + 1)
+                if len(raw) > MAX_LIST_BYTES:
+                    return []
+        return _model_ids(json.loads(raw.decode('utf-8-sig')), key)
+    except (OSError, http.client.HTTPException, ValueError, RecursionError, OverflowError):
+        # Suppress response bodies, exception details and authentication data.
+        return []
+
+
+def _looks_like_image(model):
+    name = model.casefold()
+    return any(token in name for token in (
+        'image', 'dall-e', 'dalle', 'flux', 'stable-diffusion',
+        'sdxl', 'midjourney', 'imagen', 'seedream', '文生图', '绘图'))
+
+
+def choose_model(models, base_url, key):
+    candidates = [model for model in models if _looks_like_image(model)]
+    visible = candidates or models
+    if not models:
+        print('No usable model list. Discovery may be unsupported or unavailable.')
+    elif not candidates:
+        print('No image-like names found. Showing all available IDs.')
+    print('Model names do not confirm image support, access or pricing.')
+    while visible:
+        print('Image-like names (unverified):' if visible is candidates else 'All model IDs:')
+        for number, model in enumerate(visible, 1):
+            print(f'{number}. {model}')
+        choice = input('Model number, A for all, M for manual entry: ').strip().lower()
+        if choice == 'a':
+            visible = models
+            continue
+        if choice == 'm':
+            break
+        if choice.isascii() and choice.isdecimal() and len(choice) <= 9:
+            number = int(choice)
+            if 1 <= number <= len(visible):
+                return visible[number - 1]
+        print('Enter a displayed number, A or M.')
+    default = DEFAULT_MODEL if base_url == DEFAULT_BASE_URL else None
+    while True:
+        hint = ' [' + default + ']' if default and key not in default else ''
+        model = input('Manual image model ID' + hint + ': ')
+        if not model and hint:
+            model = default
+        if _valid_model(model) and key not in model:
+            return model
+        print('Enter a valid model ID of up to 256 printable characters.')
+
+
+def save(root, key, allowed, base_url=DEFAULT_BASE_URL, model=DEFAULT_MODEL):
     root = _check_root(root)
     if not _valid_key(key) or type(allowed) is not bool:
         raise CredentialError('Invalid API key or permission value.')
+    base_url = normalize_base_url(base_url)
+    if not _valid_model(model):
+        raise CredentialError('Invalid image model ID.')
     path = root / KEY_FILE
     _check_file(path)
-    payload = json.dumps({'version': 1, 'key': key, 'paid': allowed},
+    payload = json.dumps({'version': 2, 'key': key, 'paid': allowed,
+                          'base_url': base_url, 'model': model},
                          separators=(',', ':')).encode('utf-8')
     if os.name == 'nt':
         payload = b'DFL-DPAPI-1\n' + _dpapi(payload)
@@ -129,6 +287,11 @@ def save(root, key, allowed):
 
 
 def read_saved(root):
+    config = read_saved_config(root)
+    return config.key, config.paid
+
+
+def read_saved_config(root):
     try:
         return _read_saved(root)
     except PermissionError:
@@ -141,7 +304,7 @@ def _read_saved(root):
     path = root / KEY_FILE
     _check_file(path)
     if not path.exists():
-        return None, False
+        return Config(None, False)
     try:
         header, payload = path.read_bytes().split(b'\n', 1)
         if os.name == 'nt' and header == b'DFL-DPAPI-1':
@@ -151,10 +314,17 @@ def _read_saved(root):
         else:
             raise CredentialError('Credential format does not match this operating system.')
         record = json.loads(payload)
-        if (record.get('version') != 1 or not _valid_key(record.get('key')) or
-                type(record.get('paid')) is not bool):
+        if (not isinstance(record, dict) or type(record.get('version')) is not int or
+                not _valid_key(record.get('key')) or type(record.get('paid')) is not bool):
             raise ValueError
-        return record['key'], record['paid']
+        if record['version'] == 1:
+            return Config(record['key'], record['paid'])
+        if record['version'] != 2 or not _valid_model(record.get('model')):
+            raise ValueError
+        base_url = normalize_base_url(record['base_url'])
+        if base_url != record['base_url']:
+            raise ValueError
+        return Config(record['key'], record['paid'], base_url, record['model'])
     except (CredentialError, PermissionError):
         raise
     except Exception:
@@ -162,18 +332,23 @@ def _read_saved(root):
 
 
 def resolve(root):
-    # Environment keys never inherit consent from a different saved account.
+    config = resolve_config(root)
+    return config.key, config.paid
+
+
+def resolve_config(root):
+    # Select the entire credential record from exactly one source.
     if KEY_ENV in os.environ:
         key = os.environ[KEY_ENV].strip()
         if not key:
-            return None, False
+            return Config(None, False)
         if not _valid_key(key):
             raise CredentialError('Invalid DFL_IMAGE_API_KEY.')
-        return key, os.environ.get(PAID_ENV) == '1'
-    key, allowed = read_saved(root)
+        return Config(key, os.environ.get(PAID_ENV) == '1')
+    config = read_saved_config(root)
     if PAID_ENV in os.environ and os.environ[PAID_ENV] != '1':
-        allowed = False
-    return key, allowed
+        return replace(config, paid=False)
+    return config
 
 
 def set_interactive(root):
@@ -183,26 +358,33 @@ def set_interactive(root):
         raise CredentialError('Do not store credentials inside a Git working tree.')
     if not sys.stdin.isatty() or not sys.stderr.isatty():
         raise CredentialError('Run set-key yourself in an interactive terminal with hidden input.')
+    value = input('OpenAI-compatible Base URL [' + DEFAULT_BASE_URL + ']: ')
+    base_url = normalize_base_url(value or DEFAULT_BASE_URL)
+    print('Model discovery will send your key once to GET ' + base_url + '/models', flush=True)
+    print('Verify this address before entering the key. Ctrl+C cancels setup.', flush=True)
     with warnings.catch_warnings():
         warnings.simplefilter('error', getpass.GetPassWarning)
         try:
-            key = getpass.getpass('Dafeilong image-enabled API key (hidden): ').strip()
+            key = getpass.getpass('Image API key (hidden): ').strip()
         except getpass.GetPassWarning:
             raise CredentialError('Hidden input is unavailable. No key was stored.') from None
     if not _valid_key(key):
         raise CredentialError('Invalid or empty API key. No changes made.')
-    print('Image requests send prompts to ccc.caizhiyuanyuan.top and may incur charges.')
+    models = fetch_models(base_url, key)
+    model = choose_model(models, base_url, key)
+    print('Selected image model: ' + model)
+    print('Image requests send prompts to the selected site and may incur charges.')
     print('Type ALLOW to authorize paid image calls for eligible tasks until revoked.')
-    print('Any other answer saves the key with paid generation disabled.')
-    allowed = input('Permission: ').strip() == 'ALLOW'
-    save(root, key, allowed)
-    print('Private key saved. Paid generation ' + ('enabled.' if allowed else 'disabled.'))
+    print('Any other answer saves the configuration with paid generation disabled.')
+    allowed = input('Permission: ') == 'ALLOW'
+    save(root, key, allowed, base_url, model)
+    print('Private configuration saved. Paid generation ' + ('enabled.' if allowed else 'disabled.'))
 
 
 def disable(root):
-    key, _ = read_saved(root)
-    if key:
-        save(root, key, False)
+    config = read_saved_config(root)
+    if config.key:
+        save(root, config.key, False, config.base_url, config.model)
     print('Saved paid permission disabled. Environment overrides must be removed separately.')
 
 

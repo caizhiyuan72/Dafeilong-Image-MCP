@@ -15,6 +15,213 @@ import credentials
 import install
 
 
+class ImageConfigTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        environment = mock.patch.dict(os.environ, {}, clear=False)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop(credentials.KEY_ENV, None)
+        os.environ.pop(credentials.PAID_ENV, None)
+        self.output = io.StringIO()
+        capture = contextlib.redirect_stdout(self.output)
+        capture.__enter__()
+        self.addCleanup(capture.__exit__, None, None, None)
+
+    def write_record(self, record):
+        payload = json.dumps(record).encode('utf-8')
+        if os.name == 'nt':
+            payload = b'DFL-DPAPI-1\n' + credentials._dpapi(payload)
+        else:
+            payload = b'DFL-PRIVATE-1\n' + payload
+        path = self.root / credentials.KEY_FILE
+        path.touch(mode=0o600)
+        path.write_bytes(payload)
+        return payload
+
+    def test_v1_defaults_and_consent_are_preserved_without_rewrite(self):
+        for paid in (True, False):
+            original = self.write_record({'version': 1, 'key': 'old-secret', 'paid': paid,
+                                          'base_url': 'https://ignored.example/v1',
+                                          'model': 'ignored'})
+            config = credentials.resolve_config(self.root)
+            self.assertEqual(config, credentials.Config('old-secret', paid))
+            self.assertEqual(config.base_url, 'https://ccc.caizhiyuanyuan.top/v1')
+            self.assertEqual(config.model, 'gpt-image-2.6-1k')
+            self.assertEqual(credentials.read_saved(self.root), ('old-secret', paid))
+            self.assertEqual((self.root / credentials.KEY_FILE).read_bytes(), original)
+
+    def test_v2_binding_disable_and_environment_isolation(self):
+        endpoint = 'https://relay.example/api/v1'
+        credentials.save(self.root, 'saved-secret', True, endpoint, 'vendor/paint-v3')
+        saved = credentials.Config('saved-secret', True, endpoint, 'vendor/paint-v3')
+        self.assertEqual(credentials.resolve_config(self.root), saved)
+        self.assertNotIn('saved-secret', repr(saved))
+        raw = (self.root / credentials.KEY_FILE).read_bytes()
+        if os.name == 'nt':
+            self.assertNotIn(b'relay.example', raw)
+            self.assertNotIn(b'vendor/paint-v3', raw)
+        else:
+            self.assertEqual(json.loads(raw.split(b'\n', 1)[1])['version'], 2)
+        os.environ[credentials.KEY_ENV] = 'environment-secret'
+        with mock.patch.object(credentials, 'read_saved_config', side_effect=AssertionError):
+            self.assertEqual(credentials.resolve_config(self.root),
+                             credentials.Config('environment-secret', False))
+            os.environ[credentials.PAID_ENV] = '1'
+            self.assertEqual(credentials.resolve_config(self.root),
+                             credentials.Config('environment-secret', True))
+            os.environ[credentials.KEY_ENV] = ''
+            self.assertEqual(credentials.resolve_config(self.root), credentials.Config(None, False))
+        os.environ.pop(credentials.KEY_ENV)
+        credentials.disable(self.root)
+        self.assertEqual(credentials.resolve_config(self.root),
+                         credentials.Config('saved-secret', False, endpoint, 'vendor/paint-v3'))
+        self.assertEqual(credentials.resolve(self.root), ('saved-secret', False))
+
+    def test_invalid_v2_fails_closed(self):
+        record = {'version': 2, 'key': 'saved-secret', 'paid': True,
+                  'base_url': 'https://relay.example/v1', 'model': 'paint'}
+        for change in ({'base_url': 'http://relay.example/v1'}, {'model': 'bad\nmodel'},
+                       {'version': 3}, {'paid': 1}, {'base_url': None}):
+            self.write_record({**record, **change})
+            with self.assertRaises(credentials.CredentialError):
+                credentials.resolve_config(self.root)
+        del record['model']
+        self.write_record(record)
+        with self.assertRaises(credentials.CredentialError):
+            credentials.resolve_config(self.root)
+
+    def test_safe_base_urls(self):
+        normalize = credentials.normalize_base_url
+        for value, expected in (
+                ('https://relay.example', 'https://relay.example/v1'),
+                ('https://relay.example/', 'https://relay.example/v1'),
+                ('https://relay.example:8443/openai/api/', 'https://relay.example:8443/openai/api'),
+                ('http://127.0.0.1:8080/v2', 'http://127.0.0.1:8080/v2'),
+                ('http://localhost:8080', 'http://127.0.0.1:8080/v1'),
+                ('http://[::1]:8000', 'http://[::1]:8000/v1')):
+            self.assertEqual(normalize(value), expected)
+        for value in ('', 'ftp://relay.example', 'http://relay.example',
+                      'http://127.0.0.1.evil.example', 'http://localhost.evil.example',
+                      'http://192.168.1.1', 'http://[::2]', 'https://',
+                      'https://user:pass@relay.example/v1', 'https://@relay.example',
+                      'https://relay.example/v1?', 'https://relay.example/#',
+                      'https://relay.example/v1?key=secret', 'https://relay.example:0',
+                      'https://relay.example:99999', 'https://relay.example:bad',
+                      'https://relay.example\r\nX-Header: bad', 'https://relay.example\t/v1',
+                      'https://relay.example\\evil', 'https://relay.example/%0d%0a',
+                      'https://relay.example/../v1', 'https://relay.example//evil',
+                      'https://[::1]evil.example/v1', 'https://relay.example/ bad'):
+            with self.subTest(value=value), self.assertRaises(credentials.CredentialError):
+                normalize(value)
+
+    def test_model_ids_filter_controls_duplicates_and_reflected_key(self):
+        values = ['text-model', 'flux-pro', 'flux-pro', 'vendor/image-1', '', None,
+                  'bad\x1b[31m', 'bad\nline', 'bad\rline', 'bad\u202eID',
+                  'bad\x7f', 'bad\u0085', 'x' * 257, ' padded ', 'fake-secret',
+                  'echo-fake-secret', '绘图模型']
+        data = [{'id': value} for value in values] + [None, {}, 42]
+        self.assertEqual(credentials._model_ids({'data': data}, 'fake-secret'),
+                         ['text-model', 'flux-pro', 'vendor/image-1', '绘图模型'])
+        self.assertEqual(credentials._model_ids({'data': {}}, 'fake-secret'), [])
+        self.assertEqual(credentials._model_ids([], 'fake-secret'), [])
+
+    def test_discovery_is_one_direct_get_and_never_follows_redirects(self):
+        with mock.patch.object(credentials.http.client, 'HTTPSConnection') as factory, \
+                mock.patch.object(credentials.http.client, 'HTTPConnection') as plain:
+            client = factory.return_value
+            response = client.getresponse.return_value
+            response.status = 302
+            response.read.return_value = b'sensitive body fake-secret'
+            result = credentials.fetch_models('https://relay.example/api/v1', 'fake-secret')
+            self.assertEqual(result, [])
+            factory.assert_called_once_with('relay.example', None, timeout=15)
+            plain.assert_not_called()
+            client.request.assert_called_once()
+            self.assertEqual(client.request.call_args.args, ('GET', '/api/v1/models'))
+            self.assertEqual(client.request.call_args.kwargs['headers']['Authorization'],
+                             'Bearer fake-secret')
+            response.read.assert_not_called()
+            client.close.assert_called_once()
+            self.assertNotIn('fake-secret', self.output.getvalue())
+            self.assertNotIn('sensitive body', self.output.getvalue())
+
+    def test_discovery_limits_and_sanitizes_failures(self):
+        with mock.patch.object(credentials.http.client, 'HTTPSConnection') as factory:
+            client = factory.return_value
+            response = client.getresponse.return_value
+            response.status = 200
+            for body in (b'not json fake-secret', b'{}', b'x' * (credentials.MAX_LIST_BYTES + 1)):
+                response.read.return_value = body
+                self.assertEqual(credentials.fetch_models('https://relay.example', 'fake-secret'), [])
+            response.read.assert_called_with(credentials.MAX_LIST_BYTES + 1)
+            client.request.side_effect = TimeoutError('fake-secret')
+            self.assertEqual(credentials.fetch_models('https://relay.example', 'fake-secret'), [])
+            self.assertEqual(client.request.call_count, 4)
+            self.assertNotIn('fake-secret', self.output.getvalue())
+
+    def test_number_selection_all_and_manual_fallback(self):
+        models = ['chat-basic', 'flux-pro', 'vendor/image-1']
+        endpoint = 'https://relay.example/v1'
+        with mock.patch('builtins.input', side_effect=['0', '99', '2']):
+            self.assertEqual(credentials.choose_model(models, endpoint, 'fake-secret'),
+                             'vendor/image-1')
+        self.assertNotIn('chat-basic', self.output.getvalue())
+        with mock.patch('builtins.input', side_effect=['A', '1']):
+            self.assertEqual(credentials.choose_model(models, endpoint, 'fake-secret'), 'chat-basic')
+        with mock.patch('builtins.input', side_effect=['M', 'unlisted-model']):
+            self.assertEqual(credentials.choose_model(models, endpoint, 'fake-secret'),
+                             'unlisted-model')
+        with mock.patch('builtins.input', side_effect=['', 'bad\x1b', 'manual-id']):
+            self.assertEqual(credentials.choose_model([], endpoint, 'fake-secret'), 'manual-id')
+        with mock.patch('builtins.input', return_value=''):
+            self.assertEqual(credentials.choose_model([], credentials.DEFAULT_BASE_URL, 'fake-secret'),
+                             credentials.DEFAULT_MODEL)
+
+    def test_interactive_setup_uses_only_entered_key_and_no_image_call(self):
+        os.environ[credentials.KEY_ENV] = 'unrelated-environment-key'
+        os.environ[credentials.PAID_ENV] = '1'
+        credentials.save(self.root, 'unrelated-saved-key', True)
+        endpoint = 'https://relay.example/api/v1'
+
+        def hidden(prompt):
+            self.assertIn('GET ' + endpoint + '/models', self.output.getvalue())
+            return 'entered-secret'
+
+        with mock.patch.object(sys.stdin, 'isatty', return_value=True), \
+                mock.patch.object(sys.stderr, 'isatty', return_value=True), \
+                mock.patch.object(credentials.getpass, 'getpass', side_effect=hidden), \
+                mock.patch.object(credentials.http.client, 'HTTPSConnection') as factory, \
+                mock.patch.object(credentials, 'resolve_config', side_effect=AssertionError), \
+                mock.patch('builtins.input', side_effect=[endpoint, '1', 'allow']):
+            client = factory.return_value
+            response = client.getresponse.return_value
+            response.status = 200
+            response.read.return_value = b'{"data":[{"id":"chat"},{"id":"flux-pro"}]}'
+            credentials.set_interactive(self.root)
+            client.request.assert_called_once()
+            self.assertEqual(client.request.call_args.args, ('GET', '/api/v1/models'))
+            self.assertEqual(client.request.call_args.kwargs['headers']['Authorization'],
+                             'Bearer entered-secret')
+        self.assertEqual(credentials.read_saved_config(self.root),
+                         credentials.Config('entered-secret', False, endpoint, 'flux-pro'))
+        for secret in ('entered-secret', 'unrelated-environment-key', 'unrelated-saved-key'):
+            self.assertNotIn(secret, self.output.getvalue())
+
+    def test_interactive_default_endpoint_manual_model_and_exact_allow(self):
+        with mock.patch.object(sys.stdin, 'isatty', return_value=True), \
+                mock.patch.object(sys.stderr, 'isatty', return_value=True), \
+                mock.patch.object(credentials.getpass, 'getpass', return_value='entered-secret'), \
+                mock.patch.object(credentials, 'fetch_models', return_value=[]) as discovery, \
+                mock.patch('builtins.input', side_effect=['', '', 'ALLOW']):
+            credentials.set_interactive(self.root)
+            discovery.assert_called_once_with(credentials.DEFAULT_BASE_URL, 'entered-secret')
+        self.assertEqual(credentials.read_saved_config(self.root),
+                         credentials.Config('entered-secret', True))
+
+
 class PermissionTests(unittest.TestCase):
     @unittest.skipUnless(os.name == 'nt', 'Windows only')
     def test_elevated_writes_blocked_before_setup(self):
@@ -237,6 +444,24 @@ class InstallerTests(unittest.TestCase):
         self.config.write_bytes(self.config.read_bytes() + extra)
         install.main(['uninstall'])
         self.assertEqual(self.config.read_bytes(), self.original + extra)
+
+    def test_status_is_offline_and_does_not_expose_private_endpoint_or_key(self):
+        self.do_install()
+        original = self.config.read_bytes()
+        os.environ.pop(credentials.KEY_ENV)
+        os.environ.pop(credentials.PAID_ENV)
+        credentials.save(self.root, 'private-status-secret', True,
+                         'https://private-relay.example/internal/v1', 'vendor/image-v3')
+        with mock.patch.object(credentials, 'fetch_models', side_effect=AssertionError), \
+                mock.patch.object(credentials.http.client, 'HTTPSConnection', side_effect=AssertionError):
+            install.main(['status'])
+        output = self.out.getvalue()
+        self.assertIn('Image endpoint: custom', output)
+        self.assertIn('Image model: vendor/image-v3', output)
+        self.assertIn('Paid permission: enabled', output)
+        self.assertNotIn('private-status-secret', output)
+        self.assertNotIn('private-relay.example', output)
+        self.assertEqual(self.config.read_bytes(), original)
 
     def test_private_store_consent_and_environment_precedence(self):
         self.do_install()

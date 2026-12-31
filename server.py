@@ -25,21 +25,38 @@ from PIL import Image
 import credentials
 
 mcp = FastMCP('大肥龙生图')
-BASE_URL = 'https://ccc.caizhiyuanyuan.top/v1'
-MODEL = 'gpt-image-2.6-1k'
 MAX_BYTES = 20 * 1024 * 1024
 MAX_PIXELS = 16 * 1024 * 1024
 FORMATS = {'PNG': ('.png', 'image/png'), 'JPEG': ('.jpg', 'image/jpeg'),
            'WEBP': ('.webp', 'image/webp')}
 
 
-def _request(prompt, key):
+def _request(prompt, config):
+    sent = False
+
+    def guard_request(request):
+        nonlocal sent
+        expected = httpx.URL(config.base_url + '/images/generations')
+        if sent or request.method != 'POST' or request.url != expected:
+            raise RuntimeError('Unexpected image request blocked.')
+        sent = True
+        # Discard SDK environment headers, cookies and unrelated credentials.
+        request.headers.clear()
+        request.headers.update({
+            'Host': expected.netloc.decode('ascii'),
+            'Authorization': 'Bearer ' + config.key,
+            'Accept': 'application/json',
+            'Content-Type': 'application/json',
+            'Content-Length': str(len(request.content)),
+        })
+
     try:
-        # No automatic retries or redirect forwarding of authorization headers.
-        with httpx.Client(timeout=180.0, follow_redirects=False) as transport:
-            client = OpenAI(api_key=key, base_url=BASE_URL, timeout=180,
+        # No automatic retries, environment proxies or redirect forwarding.
+        with httpx.Client(timeout=180.0, follow_redirects=False, trust_env=False,
+                          event_hooks={'request': [guard_request]}) as transport:
+            client = OpenAI(api_key=config.key, base_url=config.base_url, timeout=180,
                             max_retries=0, http_client=transport)
-            result = client.images.generate(model=MODEL, prompt=prompt,
+            result = client.images.generate(model=config.model, prompt=prompt,
                                             size='1024x1024', n=1,
                                             response_format='b64_json')
     except Exception as exc:
@@ -137,22 +154,22 @@ def generate_image(prompt: str, output_dir: str | None = None,
     if not api_session_confirmed or not _configured_api_route():
         raise RuntimeError('Dafeilong image generation is blocked for official or unconfirmed API sessions. No request was sent. Use the native image tool if available.')
     try:
-        key, allowed = credentials.resolve(ROOT)
+        config = credentials.resolve_config(ROOT)
     except credentials.CredentialAccessDenied:
         raise RuntimeError('Local credential file access denied. Check file ownership and '
                            'run install.py status as the Codex user. No request was sent.') from None
     except Exception:
         raise RuntimeError('Private credentials unavailable. Run the local key setup yourself.') from None
-    if not key:
-        raise RuntimeError('No Dafeilong API key configured. Run the local set-key command.')
-    if not allowed:
+    if not config.key:
+        raise RuntimeError('No image API key configured. Run the local set-key command.')
+    if not config.paid:
         raise RuntimeError('Paid image generation is disabled. No request was sent.')
     directory = _output_directory(output_dir)
     # Check write access before initiating a potentially billable request.
     import tempfile
     with tempfile.TemporaryFile(dir=directory):
         pass
-    encoded = _request(prompt, key)
+    encoded = _request(prompt, config)
     raw, ext, mime, width, height = _decode(encoded)
     destination = directory / ('dfl-' + uuid.uuid4().hex[:12] + ext)
     try:
@@ -168,7 +185,7 @@ def generate_image(prompt: str, output_dir: str | None = None,
     except OSError:
         raise RuntimeError('The API returned an image but saving failed. A charge may have occurred. Do not retry automatically.') from None
     response = [TextContent(type='text', text=(
-        f'Generated and saved one image with {MODEL}: {destination} '
+        f'Generated and saved one image with {config.public_model}: {destination} '
         f'({width}×{height}, {len(raw)} bytes).'))]
     if include_image:
         response.append(ImageContent(type='image', data=encoded, mimeType=mime))

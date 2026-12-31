@@ -28,14 +28,15 @@ class ServerTests(unittest.TestCase):
         Image.new('RGB', (8, 6), (20, 80, 140)).save(out, format='PNG')
         self.raw = out.getvalue()
         self.encoded = base64.b64encode(self.raw).decode('ascii')
-        auth = mock.patch.object(server.credentials, 'resolve', return_value=('fake-key', True))
+        auth = mock.patch.object(server.credentials, 'resolve_config',
+                                 return_value=server.credentials.Config('fake-key', True))
         self.auth = auth.start()
         self.addCleanup(auth.stop)
         sdk = mock.patch.object(server, 'OpenAI')
         self.sdk = sdk.start()
         self.addCleanup(sdk.stop)
         transport = mock.patch.object(server.httpx, 'Client')
-        transport.start()
+        self.transport = transport.start()
         self.addCleanup(transport.stop)
         route = mock.patch.object(server, '_configured_api_route', return_value=True)
         self.route = route.start()
@@ -83,6 +84,73 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.sdk.call_args.kwargs['max_retries'], 0)
         self.assertEqual(self.sdk.call_args.kwargs['base_url'], 'https://ccc.caizhiyuanyuan.top/v1')
 
+    def test_selected_endpoint_and_model_reach_sdk(self):
+        endpoint = 'https://relay.example:8443/openai/v1'
+        server.credentials.save(self.dest.parent, 'selected-secret', True,
+                                endpoint, 'vendor/paint-v3')
+        self.auth.return_value = server.credentials.read_saved_config(self.dest.parent)
+        result = self.generate_image('custom bitmap', str(self.dest))
+        self.sdk.assert_called_once()
+        options = self.sdk.call_args.kwargs
+        self.assertEqual(options['api_key'], 'selected-secret')
+        self.assertEqual(options['base_url'], endpoint)
+        self.assertEqual(options['max_retries'], 0)
+        self.generate.assert_called_once_with(model='vendor/paint-v3', prompt='custom bitmap',
+                                              size='1024x1024', n=1, response_format='b64_json')
+        self.assertIn('vendor/paint-v3', result[0].text)
+        self.assertNotIn('selected-secret', result[0].text)
+        self.assertNotIn('relay.example', result[0].text)
+        self.assertFalse(self.transport.call_args.kwargs['follow_redirects'])
+        self.assertFalse(self.transport.call_args.kwargs['trust_env'])
+
+    def test_request_guard_rejects_redirects_and_unrelated_headers(self):
+        endpoint = 'https://relay.example/api/v1'
+        self.auth.return_value = server.credentials.Config('selected-secret', True,
+                                                           endpoint, 'paint-v3')
+        self.generate_image('custom bitmap', str(self.dest))
+        hook = self.transport.call_args.kwargs['event_hooks']['request'][0]
+        for url in ('https://other.example/api/v1/images/generations',
+                    endpoint + '/models', endpoint + '/images/generations?other=1'):
+            with self.assertRaises(RuntimeError):
+                hook(server.httpx.Request('POST', url, json={}))
+        target = endpoint + '/images/generations'
+        request = server.httpx.Request('POST', target, json={'model': 'paint-v3'}, headers={
+            'Authorization': 'Bearer unrelated-secret', 'Cookie': 'unrelated-cookie',
+            'OpenAI-Organization': 'unrelated-org', 'X-Api-Key': 'other-key'})
+        hook(request)
+        self.assertEqual(request.headers['Authorization'], 'Bearer selected-secret')
+        self.assertEqual(request.headers['Host'], 'relay.example')
+        self.assertNotIn('Cookie', request.headers)
+        self.assertNotIn('OpenAI-Organization', request.headers)
+        self.assertNotIn('X-Api-Key', request.headers)
+        with self.assertRaises(RuntimeError):
+            hook(request)
+
+    def test_custom_endpoint_blocked_before_authorization(self):
+        self.auth.return_value = server.credentials.Config('selected-secret', False,
+                                                           'https://relay.example/v1', 'paint')
+        with self.assertRaisesRegex(RuntimeError, 'disabled'):
+            self.generate_image('test', str(self.dest))
+        self.transport.assert_not_called()
+        self.sdk.assert_not_called()
+        self.generate.assert_not_called()
+        self.assertFalse(self.dest.exists())
+
+    def test_access_denied_is_distinct_and_never_requests(self):
+        self.auth.side_effect = server.credentials.CredentialAccessDenied('sensitive detail')
+        with self.assertRaisesRegex(RuntimeError, 'access denied') as error:
+            self.generate_image('test', str(self.dest))
+        self.assertNotIn('sensitive detail', str(error.exception))
+        self.transport.assert_not_called()
+        self.sdk.assert_not_called()
+
+    def test_tool_cannot_override_private_settings(self):
+        for name in ('base_url', 'model', 'api_key', 'key', 'paid', 'allowed'):
+            with self.assertRaises(TypeError):
+                self.generate_image('test', str(self.dest), **{name: 'override'})
+        self.transport.assert_not_called()
+        self.sdk.assert_not_called()
+
     def test_inline_is_opt_in(self):
         result = self.generate_image('test', str(self.dest), include_image=True)
         self.assertEqual(result[1].type, 'image')
@@ -90,7 +158,7 @@ class ServerTests(unittest.TestCase):
 
     def test_permission_and_key_required_before_any_request(self):
         for auth in [(None, False), ('fake-key', False)]:
-            self.auth.return_value = auth
+            self.auth.return_value = server.credentials.Config(*auth)
             with self.assertRaises(RuntimeError):
                 self.generate_image('test', str(self.dest))
         self.sdk.assert_not_called()

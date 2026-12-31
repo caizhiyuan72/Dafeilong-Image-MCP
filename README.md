@@ -4,7 +4,7 @@
 
 **线路保护：官方 ChatGPT 登录或无法确认自定义 API 接入时不走大肥龙，不消耗站内额度。** 只有保存的 Codex 配置中检测到自定义 API 端点，并且模型确认当前会话确实使用该线路，才允许调用付费生图。官方登录使用可用的原生图像工具；本工具不会保证原生生图一定可用或免费。
 
-本项目基于已提供的单图生成实现。用户自行准备大肥龙站点中任意支持生图且可调用 gpt-image-2.6-1k 的分组 API Key，并自行决定是否授权付费生成。
+本项目支持大肥龙及兼容 OpenAI 图片生成接口的中转站。用户自行准备对应站点的生图 API Key，在本机终端选择图片模型并决定是否持续授权付费。图片模型独立于 Codex 主模型，无需切换主模型或修改 provider。
 
 ## 直接发给 Codex 的安装指令
 
@@ -26,7 +26,7 @@
 
 - 独立 MCP 名称 `dafeilong_image_assets`，包含免费的 `get_image_connection_mode` 检查和付费的 `generate_image`。
 - 独立 Skill 名称 `dafeilong-image-assets`。明确生图请求以及游戏、网页确实需要位图的开发任务可使用该工具。
-- 固定使用 `https://ccc.caizhiyuanyuan.top/v1` 和 `gpt-image-2.6-1k`。
+- 默认地址为 `https://ccc.caizhiyuanyuan.top/v1`，原模型为 `gpt-image-2.6-1k`。可在 `set-key` 中设置其他站点并按数字选择模型，或手动指定模型 ID。
 - 每次请求一张 1024×1024 图片，要求接口返回 `b64_json`。支持识别 PNG、JPEG、WebP 静态图片。
 - 默认返回实际保存路径、尺寸和字节数。可显式要求返回内联图片。
 - Windows 使用当前用户作用域的 DPAPI 保存本地凭据。macOS/Linux 使用权限受限的私有文件。
@@ -92,7 +92,7 @@ py -3 install.py install --no-cli
 
 若旧版仅在管理员终端能读凭据，请先确认自己有可用的新 Key，且两个终端的 `CODEX_HOME` 相同。在原管理员终端运行 `py -3.12 install.py clear-key` 会删除本地保存的 Key 及授权，不会撤销站点 Key。然后在普通终端中运行 `py -3.12 install.py install`、`py -3.12 install.py set-key` 和 `py -3.12 install.py status`。若安装目录本身也拒绝访问，请停止并联系管理员检查目录所有者。不要给 Everyone 授权，也不要以管理员身份运行 Codex。
 
-## 设置支持生图的 API Key
+## 设置站点、API Key 和图片模型
 
 请本人打开本机交互式终端，进入源码仓库目录，执行以下命令。
 
@@ -108,15 +108,23 @@ macOS/Linux
 python3 install.py set-key
 ```
 
-1. 在隐藏输入提示出现后，粘贴自己的站点 API Key 并按回车。
-2. 阅读费用提示。只有本人愿意持续授权符合条件的付费生图时，才输入大写 `ALLOW`。
-3. 其他输入会保存 Key，同时保持付费生成关闭。以后可重新运行 `set-key` 修改授权。
-4. 运行 `status` 检查 Key 是否已配置、付费权限是否开启。该命令不会显示 Key，也不会向生图站点验证 Key。
-5. 完全退出并重新启动 Codex 桌面客户端，或重新启动 Codex CLI 会话。新建对话让客户端重新发现 MCP 和 Skill。
+1. 输入 OpenAI-compatible Base URL。直接回车使用原大肥龙地址。输入 `https://relay.example` 会自动补成 `https://relay.example/v1`，输入 `https://relay.example/api/v1` 则保留该路径。填写 API 基础地址，不要附加 `/models` 或 `/images/generations`。
+2. 核对终端显示的完整模型查询地址。确认信任该站点后，在隐藏输入提示中粘贴该站点自己的 Key。地址有误时按 Ctrl+C 取消。自定义站点应使用 HTTPS，HTTP 仅允许回环地址，`http://localhost` 会固定到 `127.0.0.1`。地址中禁止账号密码、查询参数、片段、空白、反斜杠和百分号编码。请勿将 Key 放入地址。
+3. 程序只用本次输入的 Key 向显示的地址发送一次 `GET /models`，不跟随跳转、不自动重试、不读取其他应用的 Key，也不调用生图接口。查询会将 Key 交给所选站点，请事先核实站点可信度和收费规则。
+4. 优先显示名称类似图片模型的候选项。输入当前列表中的数字选定模型，输入 `A` 显示全部有效 ID，输入 `M` 手动填写。没有匹配候选时直接展示全部有效 ID。列表不可用、格式不兼容或没有有效 ID 时进入手动输入。原大肥龙地址下手动输入时可直接回车选用 `gpt-image-2.6-1k`。模型名称仅供筛选，列出模型不能证明其支持生图、当前分组有权限或价格符合预期。
+5. 核对所选模型和费用提示。只有输入完整大写 `ALLOW` 才持续授权符合条件的付费生图，其他回答保存配置并关闭付费。重新运行 `set-key` 可更换站点、Key、模型或授权。
+6. 运行 `py -3 install.py status` 检查当前生效的凭据来源、站点类型、图片模型和付费状态。该命令只进行本地检查，不展示 Key 或完整站点地址，不查询模型、余额或账号权限。macOS/Linux 使用 `python3 install.py status`。
+7. 完全退出并重新启动 Codex 桌面客户端，或重新启动 Codex CLI 会话。新建对话让客户端重新发现 MCP 和 Skill。
+
+### 中转站兼容范围
+
+站点需要接受 Bearer Key 认证和 `POST <Base URL>/images/generations`，支持所选模型以及 `n=1`、`size=1024x1024`、`response_format=b64_json`，并返回一张 `data[0].b64_json` 内联静态图片。仅支持聊天生图、异步任务、外部图片 URL 或专用认证协议的站点无法直接使用。`GET <Base URL>/models` 为可选发现接口，读取 `data[].id`，响应上限为 2 MiB，模型 ID 最长 256 个可打印字符。未提供列表的站点仍可手动配置。
+
+安装、`status` 和模型选择均不进行真实生图测试。只有满足线路检查、当前会话确认和付费许可后，`generate_image` 才会发送图片请求。MCP 调用参数无法指定或覆盖站点、模型、Key 和付费许可。
 
 不要把 Key 发送给聊天助手、写入命令行参数、提交到 Git、粘贴到 `config.toml`、放在提示词或截图中。安装器没有接收明文 Key 的命令行参数，也不会从 CC Switch、其他应用、浏览器或其他 provider 的配置中导入 Key。
 
-Windows 的本地凭据使用 DPAPI 当前用户作用域加密。macOS/Linux 的本地凭据文件为明文私有文件，安装目录要求当前用户所有且权限为 `0700`，文件权限为 `0600`。同一系统用户运行的其他程序仍可能访问其有权读取的资料。请保护自己的系统账户，避免在共享、同步或 Git 工作目录内存放凭据。
+v2 凭据将站点地址、图片模型、Key 和付费许可保存在同一份原子替换的记录中。已有 v1 凭据自动沿用原大肥龙地址、原图片模型和已有授权，读取时无需重新设置。Windows 的本地凭据使用 DPAPI 当前用户作用域加密。macOS/Linux 的本地凭据文件为明文私有文件，安装目录要求当前用户所有且权限为 `0700`，文件权限为 `0600`。同一系统用户运行的其他程序仍可能访问其有权读取的资料。请保护自己的系统账户，避免在共享、同步或 Git 工作目录内存放凭据。
 
 ### 撤销授权或删除本地 Key
 
@@ -125,7 +133,7 @@ py -3 install.py disable-paid
 py -3 install.py clear-key
 ```
 
-`disable-paid` 保留已保存的 Key 并关闭本地付费许可。`clear-key` 只删除本项目保存的凭据文件。macOS/Linux 将上述命令的 `py -3` 换为 `python3`。
+`disable-paid` 保留已保存的站点地址、图片模型和 Key，并关闭本地付费许可。`clear-key` 只删除本项目保存的凭据文件。macOS/Linux 将上述命令的 `py -3` 换为 `python3`。
 
 ### 可选环境变量方式
 
@@ -133,11 +141,11 @@ py -3 install.py clear-key
 
 | 变量 | 含义 |
 | --- | --- |
-| `DFL_IMAGE_API_KEY` | 当前进程提供的站点 Key，优先于本地私有存储 |
+| `DFL_IMAGE_API_KEY` | 当前进程提供的原大肥龙站点 Key，优先于本地私有存储 |
 | `DFL_IMAGE_ALLOW_PAID` | 使用环境变量 Key 时必须明确为 `1` 才允许付费调用。其他值禁用付费 |
 | `DFL_IMAGE_OUTPUT_DIR` | 未传 `output_dir` 时的默认保存目录 |
 
-环境变量 Key 不继承另一份本地保存凭据的付费许可。只设置 `DFL_IMAGE_ALLOW_PAID=1` 不会开启原本未授权的本地凭据。显式设置其他值可以关闭当前进程的付费生成。
+环境变量 Key 始终使用原大肥龙地址和 `gpt-image-2.6-1k`，不会继承本地保存的自定义地址、模型或付费许可。使用自定义站点前，请从启动 MCP 的进程环境中移除 `DFL_IMAGE_API_KEY`。只设置 `DFL_IMAGE_ALLOW_PAID=1` 不会开启原本未授权的本地凭据。显式设置其他值可以关闭当前进程的付费生成。
 
 部分 Codex 客户端会过滤传给 stdio MCP 的环境变量。因此，终端的 `status` 看到环境变量并不保证桌面 MCP 能收到相同变量。推荐使用 `set-key` 本地私有存储方式。安装器不会把这些变量的值写入 MCP 配置，也不会将 Key 作为 `codex mcp add` 的参数。
 
@@ -212,7 +220,7 @@ py -3 install.py clear-key
 | --- | --- |
 | `install.py install` | 首次安装或升级；依赖未变化时复用现有虚拟环境 |
 | `install.py status` | 检查文件、配置、Skill、MCP 真实离线握手以及本地授权状态 |
-| `install.py set-key` | 由本人隐藏输入 Key，并选择付费许可 |
+| `install.py set-key` | 本人填写站点、隐藏输入 Key、查询并选择图片模型，设置付费许可 |
 | `install.py disable-paid` | 禁用已保存的付费许可 |
 | `install.py clear-key` | 删除本项目保存的凭据 |
 | `install.py uninstall` | 删除受管理的 MCP 注册、Skill 文件和运行脚本 |
@@ -277,7 +285,7 @@ macOS/Linux
 python3 -m unittest discover -s tests -v
 ```
 
-测试覆盖安装、重复安装、升级失败回滚、临时 HOME、CLI 隔离、参数保密、配置冲突、旧 MCP 保留、卸载以及凭据许可逻辑。服务端测试在依赖不可用时自动跳过。使用已安装的私有虚拟环境 Python 运行相同测试命令可执行服务端模拟测试，生图 SDK 和 HTTP 客户端均被替换为 mock。
+测试覆盖安装、重复安装、升级失败回滚、临时 HOME、CLI 隔离、参数保密、配置冲突、旧 MCP 保留、卸载以及凭据许可逻辑。新增用例覆盖旧凭据兼容、自定义站点绑定、环境 Key 隔离、模型过滤与选择、安全 URL、拒绝重定向及 SDK 请求参数。模型查询使用模拟连接，不访问真实站点。服务端测试沿用原有依赖检测，使用已安装的私有虚拟环境 Python 运行相同命令可执行完整服务端模拟测试。所有测试均无需真实 Key，不进行真实生图。
 
 ### 独立临时 CODEX_HOME 和真实 MCP 握手
 

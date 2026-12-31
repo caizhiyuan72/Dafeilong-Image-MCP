@@ -485,14 +485,18 @@ def status(home, root):
     probe(root, home, state['environment'])
     print('Offline initialize and tools/list: OK (generate_image).')
     try:
-        key, allowed = credentials.resolve(root)
+        selected = credentials.resolve_config(root)
     except credentials.CredentialAccessDenied as exc:
         raise InstallError(str(exc) + ' No API request was sent.') from None
     except Exception:
         raise InstallError('Credential file or environment is invalid. No API request was sent.') from None
     source = 'current shell environment' if credentials.KEY_ENV in os.environ else 'private store'
-    print('Key: ' + ('configured via ' + source if key else 'not configured'))
-    print('Paid permission: ' + ('enabled' if key and allowed else 'disabled'))
+    print('Key: ' + ('configured via ' + source if selected.key else 'not configured'))
+    if selected.key:
+        endpoint = 'default' if selected.base_url == credentials.DEFAULT_BASE_URL else 'custom'
+        print('Image endpoint: ' + endpoint)
+        print('Image model: ' + selected.public_model)
+    print('Paid permission: ' + ('enabled' if selected.key and selected.paid else 'disabled'))
     print('No image request was made. API validity and account balance were not checked.')
 
 
