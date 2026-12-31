@@ -486,6 +486,8 @@ def status(home, root):
     print('Offline initialize and tools/list: OK (generate_image).')
     try:
         key, allowed = credentials.resolve(root)
+    except credentials.CredentialAccessDenied as exc:
+        raise InstallError(str(exc) + ' No API request was sent.') from None
     except Exception:
         raise InstallError('Credential file or environment is invalid. No API request was sent.') from None
     source = 'current shell environment' if credentials.KEY_ENV in os.environ else 'private store'
@@ -531,6 +533,8 @@ def parser():
 
 def main(argv=None):
     args = parser().parse_args(argv)
+    if args.action in ('install', 'set-key', 'disable-paid'):
+        credentials.require_standard_user()
     home = home_path(args.codex_home)
     root = home / INSTALL_DIR
     if root.resolve() == SOURCE:
